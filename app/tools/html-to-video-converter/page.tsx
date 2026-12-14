@@ -50,20 +50,20 @@ export const metadata: Metadata = {
 
 const faqs = [
   {
-    q: "How does this tool export a real MP4 file from HTML in the browser?",
-    a: "It rasterizes each animation frame of your HTML and CSS onto an HTML5 Canvas and encodes frames locally using WebCodecs (H.264/AVC) muxed into a fast-start MP4 container—with automatic MediaRecorder fallback if an older browser lacks WebCodecs.",
+    q: "Does this converter run JavaScript, Canvas animations, and external CSS inside my HTML file?",
+    a: "Yes. Uploaded or pasted HTML runs inside a live browser sandbox supporting CSS @keyframes, inline <script> JavaScript, requestAnimationFrame loops, HTML5 <canvas> / WebGL graphics, external stylesheets, and CDN libraries, stepped through a deterministic timeline clock for frame-accurate MP4 capture.",
   },
   {
-    q: "Can I upload a complete .html file and crop it for Reels or Square?",
-    a: "Yes. Drop or upload any .html file, keep the HTML Layout Viewport set to Desktop 1920×1080 if your design was built for widescreen, select Reels (9:16), Square (1:1), or Custom Crop, and drag the crop frame over the area you want to export.",
+    q: "How does it export an MP4 file locally without uploading anything?",
+    a: "Each stepped DOM and Canvas frame is rasterized locally onto an offscreen HTML5 Canvas and encoded directly into a fast-start H.264 MP4 container via WebCodecs and mp4-muxer, with MediaRecorder fallback for older browsers.",
   },
   {
-    q: "Which video sizes and frame rates are included?",
-    a: "Three primary presets—Reels (1080×1920 · 9:16), Landscape (1920×1080 or 1280×720 · 16:9), and Square (1080×1080 · 1:1)—plus custom pixel dimensions up to 2560px at 24, 30, or 60 FPS.",
+    q: "Can I upload a widescreen .html page and crop it to Reels or Square?",
+    a: "Yes. Drop or upload any .html file, choose Desktop 1920×1080 as the HTML Layout Viewport if needed, pick Reels (9:16), Square (1:1), or Custom Crop, and drag the live crop box over the area you want exported.",
   },
   {
-    q: "Why might external third-party images inside an uploaded HTML file be skipped?",
-    a: "Browsers restrict Canvas pixel export for external images without CORS headers. The converter fetches CORS-enabled assets automatically as data URIs and safely bypasses blocked third-party URLs so MP4 encoding completes cleanly.",
+    q: "What video presets and frame rates are supported?",
+    a: "Three primary presets—Reels (1080×1920 · 9:16), Landscape (1920×1080 or 1280×720 · 16:9), and Square (1080×1080 · 1:1)—plus custom dimensions from 240px to 2560px at 24, 30, or 60 FPS.",
   },
 ];
 
@@ -75,7 +75,7 @@ const jsonLd = [
     url: URL,
     name: "HTML to MP4 Video Converter – Reels, Landscape, Square & Custom Crop",
     description:
-      "Browser-based HTML file and CSS animation to H.264 MP4 converter with mobile-first studio, Reels, Landscape, Square, and custom visual cropping.",
+      "Browser-based HTML, CSS, and JavaScript to H.264 MP4 converter with mobile-first studio, Reels, Landscape, Square, and custom visual cropping.",
     speakable: SPEAKABLE_SPEC,
     isPartOf: { "@id": "https://www.devntomsolutions.com/#website" },
   },
@@ -126,7 +126,7 @@ export default function Page() {
               HTML to MP4 <span className="text-sky-400">Video Studio</span>
             </h1>
             <p className="max-w-md text-sm leading-relaxed text-slate-300">
-              Upload any <code className="text-sky-300">.html</code> file or CSS animation, switch between Reels, Landscape, Square, or Custom Crop, and export H.264 MP4 locally.
+              Upload any <code className="text-sky-300">.html</code> file with CSS, JavaScript, Canvas, or CDN libraries, frame Reels, Landscape, Square, or Custom Crop, and export H.264 MP4 locally.
             </p>
           </div>
 
@@ -138,21 +138,21 @@ export default function Page() {
 
       <section className="mx-auto max-w-5xl px-5 py-14 sm:py-16">
         <h2 className="text-balance text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-          Built for Reels, Landscape, Square, and custom-cropped HTML exports
+          Built for live HTML, CSS, JavaScript, Canvas, and custom-cropped MP4 exports
         </h2>
         <div className="mt-6 grid gap-5 sm:grid-cols-3">
           {[
             [
-              "01. H.264 MP4 encoding",
-              "Uses WebCodecs VideoEncoder and fast-start MP4 muxing right inside your browser so downloaded videos play cleanly across iOS, Android, social apps, and desktop players.",
+              "01. Full HTML + CSS + JS engine",
+              "Executes inline JavaScript, requestAnimationFrame loops, counters, charts, WebGL/2D Canvas graphics, CSS @keyframes, and CDN stylesheets inside a deterministic timeline.",
             ],
             [
-              "02. Drag-and-drop .html parsing",
-              "Preserves body background styles, document classes, embedded <style> sheets, and scrubbed @keyframes animations plus --progress timing variables.",
+              "02. True H.264 MP4 encoding",
+              "Captures stepped live DOM frames onto Canvas and encodes fast-start MP4 files directly in your browser using WebCodecs + mp4-muxer, with MediaRecorder fallback.",
             ],
             [
               "03. Interactive viewport crop",
-              "Render wide desktop HTML pages at 1920×1080 and visually drag or resize a touch-ready crop box to frame 9:16 Reels, 1:1 Square, or custom pixel crops.",
+              "Lay out widescreen HTML pages at 1920×1080 and drag or resize the touch-friendly crop box to export crisp 9:16 Reels, 1:1 Square, or custom aspect MP4 clips.",
             ],
           ].map(([t, d]) => (
             <div key={t} className="rounded-2xl border border-slate-200 p-6">

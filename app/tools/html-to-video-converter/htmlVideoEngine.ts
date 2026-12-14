@@ -1,0 +1,794 @@
+import html2canvas from "html2canvas-pro";
+import { createContext, destroyContext, domToCanvas, type Context } from "modern-screenshot";
+
+export type MotionStyle = "none" | "fade" | "zoom-in" | "slide-up";
+export type FitMode = "cover" | "contain";
+export type ExportFormat = "mp4" | "webm";
+
+export type CropRect = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+export type ParsedHtmlBundle = {
+  html: string;
+  css: string;
+  js: string;
+  headTags: string;
+  bodyClass: string;
+  bodyStyle: string;
+};
+
+const TRANSPARENT_PIXEL =
+  "data:image/png;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+export function evenPx(val: number, min = 240, max = 2560): number {
+  const clamped = Math.max(min, Math.min(max, Math.round(val)));
+  return clamped % 2 === 0 ? clamped : Math.max(min, clamped - 1);
+}
+
+export function clampCrop(c: CropRect): CropRect {
+  const w = Math.max(10, Math.min(100, c.w));
+  const h = Math.max(10, Math.min(100, c.h));
+  const x = Math.max(0, Math.min(100 - w, c.x));
+  const y = Math.max(0, Math.min(100 - h, c.y));
+  return {
+    x: Math.round(x * 10) / 10,
+    y: Math.round(y * 10) / 10,
+    w: Math.round(w * 10) / 10,
+    h: Math.round(h * 10) / 10,
+  };
+}
+
+export function fitCropToAspect(
+  srcW: number,
+  srcH: number,
+  targetW: number,
+  targetH: number
+): CropRect {
+  const targetRatio = targetW / Math.max(1, targetH);
+  const srcRatio = srcW / Math.max(1, srcH);
+
+  if (Math.abs(targetRatio - srcRatio) < 0.01) {
+    return { x: 0, y: 0, w: 100, h: 100 };
+  }
+  if (srcRatio > targetRatio) {
+    const wPct = (targetRatio / srcRatio) * 100;
+    return clampCrop({ x: (100 - wPct) / 2, y: 0, w: wPct, h: 100 });
+  }
+  const hPct = (srcRatio / targetRatio) * 100;
+  return clampCrop({ x: 0, y: (100 - hPct) / 2, w: 100, h: hPct });
+}
+
+/**
+ * Extracts body HTML, inline CSS, inline JS, external <head> links/CDNs,
+ * and body attributes from an uploaded .html document.
+ */
+export function parseUploadedHtmlDocument(rawHtml: string): ParsedHtmlBundle {
+  const trimmed = rawHtml.trim();
+  if (!trimmed) {
+    return { html: "", css: "", js: "", headTags: "", bodyClass: "", bodyStyle: "" };
+  }
+
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(trimmed, "text/html");
+
+    const cssParts: string[] = [];
+    const jsParts: string[] = [];
+    const headParts: string[] = [];
+
+    // Keep <head> stylesheets, fonts, base, and external CDN <script src="...">
+    doc.head?.querySelectorAll("link, meta, script[src]").forEach((el) => {
+      if (el.tagName === "META" && el.hasAttribute("charset")) return;
+      headParts.push(el.outerHTML);
+    });
+
+    // Extract all <style> rules from head & body in order
+    doc.querySelectorAll("style").forEach((styleEl) => {
+      if (styleEl.textContent?.trim()) cssParts.push(styleEl.textContent.trim());
+      styleEl.remove();
+    });
+
+    // Separate external CDN scripts from inline JS scripts
+    doc.querySelectorAll("script").forEach((scriptEl) => {
+      const src = scriptEl.getAttribute("src");
+      const type = (scriptEl.getAttribute("type") || "").toLowerCase();
+      if (src) {
+        // Already captured if inside head; capture body CDN scripts too
+        if (!scriptEl.closest("head")) headParts.push(scriptEl.outerHTML);
+      } else if (
+        (!type || type === "text/javascript" || type === "application/javascript" || type === "module") &&
+        scriptEl.textContent?.trim()
+      ) {
+        jsParts.push(scriptEl.textContent.trim());
+      }
+      scriptEl.remove();
+    });
+
+    const bodyClass = doc.body?.getAttribute("class") ?? "";
+    const bodyStyle = doc.body?.getAttribute("style") ?? "";
+    const bodyHtml = doc.body?.innerHTML?.trim() || trimmed;
+
+    return {
+      html: bodyHtml,
+      css: cssParts.join("\n\n"),
+      js: jsParts.join("\n\n"),
+      headTags: headParts.join("\n"),
+      bodyClass,
+      bodyStyle,
+    };
+  } catch {
+    return {
+      html: trimmed,
+      css: "",
+      js: "",
+      headTags: "",
+      bodyClass: "",
+      bodyStyle: "",
+    };
+  }
+}
+
+function escapeAttr(v: string): string {
+  return v.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
+function escapeScriptClose(code: string): string {
+  return code.replace(/<\/script>/gi, "<\\/script>");
+}
+
+function motionStyleTag(
+  width: number,
+  height: number,
+  bgColor: string,
+  paddingPx: number,
+  motion: MotionStyle,
+  durationSec: number
+): string {
+  const dur = Math.max(0.5, durationSec);
+  let motionRule = "";
+  if (motion === "fade") {
+    motionRule = `animation: __devntomMotionFade ${dur}s ease both;`;
+  } else if (motion === "zoom-in") {
+    motionRule = `animation: __devntomMotionZoom ${dur}s linear both; transform-origin: center center;`;
+  } else if (motion === "slide-up") {
+    motionRule = `animation: __devntomMotionSlide ${Math.min(1.4, dur)}s cubic-bezier(0.16, 1, 0.3, 1) both;`;
+  }
+
+  return `<style id="__devntom_stage_styles">
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: ${width}px !important;
+      height: ${height}px !important;
+      overflow: hidden !important;
+      background-color: ${bgColor};
+    }
+    body {
+      position: relative;
+      box-sizing: border-box !important;
+      padding: ${paddingPx}px !important;
+      ${motionRule}
+    }
+    @keyframes __devntomMotionFade {
+      0% { opacity: 0; }
+      18% { opacity: 1; }
+      85% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+    @keyframes __devntomMotionZoom {
+      0% { opacity: 0.15; transform: scale(1); }
+      15% { opacity: 1; }
+      100% { opacity: 1; transform: scale(1.08); }
+    }
+    @keyframes __devntomMotionSlide {
+      0% { opacity: 0; transform: translateY(44px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+  </style>`;
+}
+
+/**
+ * Builds live interactive preview HTML running user HTML + CSS + JS + CDN dependencies.
+ */
+export function buildLivePreviewSrcDoc(opts: {
+  html: string;
+  css: string;
+  js: string;
+  headTags: string;
+  bodyClass: string;
+  bodyStyle: string;
+  width: number;
+  height: number;
+  bgColor: string;
+  paddingPx: number;
+  durationSec: number;
+  motion: MotionStyle;
+}): string {
+  const safeCss = opts.css.replace(/<\/style>/gi, "");
+  const safeJs = escapeScriptClose(opts.js);
+  const stageStyles = motionStyleTag(
+    opts.width,
+    opts.height,
+    opts.bgColor,
+    opts.paddingPx,
+    opts.motion,
+    opts.durationSec
+  );
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=${opts.width}, initial-scale=1" />
+  ${opts.headTags}
+  <style>${safeCss}</style>
+  ${stageStyles}
+  <script>
+    (function() {
+      var origGC = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(t, attrs) {
+        if (t === "webgl" || t === "webgl2" || t === "experimental-webgl") {
+          return origGC.call(this, t, Object.assign({}, attrs || {}, { preserveDrawingBuffer: true }));
+        }
+        return origGC.call(this, t, attrs);
+      };
+    })();
+  </script>
+</head>
+<body${opts.bodyClass ? ` class="${escapeAttr(opts.bodyClass)}"` : ""}${opts.bodyStyle ? ` style="${escapeAttr(opts.bodyStyle)}"` : ""}>
+  ${opts.html}
+  <script>
+    (function() {
+      var durationSec = ${Math.max(0.5, opts.durationSec)};
+      window.__VIDEO_DURATION__ = durationSec;
+      window.__VIDEO_TIME__ = 0;
+      window.__VIDEO_PROGRESS__ = 0;
+      function syncVars(tSec) {
+        var p = durationSec > 0 ? Math.max(0, Math.min(1, tSec / durationSec)) : 0;
+        window.__VIDEO_TIME__ = tSec;
+        window.__VIDEO_PROGRESS__ = p;
+        if (document.documentElement) {
+          document.documentElement.style.setProperty("--progress", p.toFixed(4));
+          document.documentElement.style.setProperty("--time", tSec.toFixed(3) + "s");
+        }
+        if (document.body) {
+          document.body.style.setProperty("--progress", p.toFixed(4));
+          document.body.style.setProperty("--time", tSec.toFixed(3) + "s");
+        }
+      }
+      syncVars(0);
+
+      window.__devntomPreviewControl = {
+        seek: function(tSec) {
+          syncVars(tSec);
+          var ms = tSec * 1000;
+          try {
+            document.getAnimations({ subtree: true }).forEach(function(a) {
+              a.pause();
+              a.currentTime = ms;
+            });
+          } catch (e) {}
+          document.querySelectorAll("video").forEach(function(v) {
+            try {
+              v.pause();
+              if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration, tSec);
+            } catch (e) {}
+          });
+          try {
+            window.dispatchEvent(new CustomEvent("devntom:seek", { detail: { timeSec: tSec, progress: window.__VIDEO_PROGRESS__ } }));
+          } catch (e) {}
+        },
+        play: function(fromSec) {
+          syncVars(fromSec || 0);
+          try {
+            document.getAnimations({ subtree: true }).forEach(function(a) {
+              if (typeof fromSec === "number") a.currentTime = fromSec * 1000;
+              a.play();
+            });
+          } catch (e) {}
+          document.querySelectorAll("video").forEach(function(v) {
+            try { v.play(); } catch (e) {}
+          });
+        },
+        setProgressVars: syncVars
+      };
+
+      window.addEventListener("message", function(ev) {
+        if (!ev.data || typeof ev.data !== "object") return;
+        if (ev.data.type === "__devntom_seek") window.__devntomPreviewControl.seek(Number(ev.data.timeSec) || 0);
+        if (ev.data.type === "__devntom_play") window.__devntomPreviewControl.play(ev.data.fromSec);
+        if (ev.data.type === "__devntom_vars") window.__devntomPreviewControl.setProgressVars(Number(ev.data.timeSec) || 0);
+      });
+    })();
+  </script>
+  ${safeJs ? `<script>\ntry {\n${safeJs}\n} catch (err) { console.error("HTML studio script error:", err); }\n</script>` : ""}
+</body>
+</html>`;
+}
+
+function utf8ToBase64(str: string): string {
+  if (typeof window === "undefined") return "";
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return window.btoa(bin);
+}
+
+/**
+ * Builds deterministic export HTML document with an isolated Virtual Clock that starts
+ * right when external CDN scripts finish loading, enabling frame-exact JS + CSS captures.
+ */
+export function buildExportSandboxSrcDoc(opts: {
+  html: string;
+  css: string;
+  js: string;
+  headTags: string;
+  bodyClass: string;
+  bodyStyle: string;
+  width: number;
+  height: number;
+  bgColor: string;
+  paddingPx: number;
+  durationSec: number;
+  motion: MotionStyle;
+}): string {
+  const safeCss = opts.css.replace(/<\/style>/gi, "");
+  const safeJs = escapeScriptClose(opts.js);
+  const stageStyles = motionStyleTag(
+    opts.width,
+    opts.height,
+    opts.bgColor,
+    opts.paddingPx,
+    opts.motion,
+    opts.durationSec
+  );
+
+  const encodedJs = utf8ToBase64(safeJs);
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=${opts.width}, initial-scale=1" />
+  ${opts.headTags}
+  <style>${safeCss}</style>
+  ${stageStyles}
+  <script>
+    (function() {
+      var origGC = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(t, attrs) {
+        if (t === "webgl" || t === "webgl2" || t === "experimental-webgl") {
+          return origGC.call(this, t, Object.assign({}, attrs || {}, { preserveDrawingBuffer: true }));
+        }
+        return origGC.call(this, t, attrs);
+      };
+    })();
+  </script>
+</head>
+<body${opts.bodyClass ? ` class="${escapeAttr(opts.bodyClass)}"` : ""}${opts.bodyStyle ? ` style="${escapeAttr(opts.bodyStyle)}"` : ""}>
+  ${opts.html}
+  <script>
+    (function() {
+      var durationSec = ${Math.max(0.5, opts.durationSec)};
+      var baseEpoch = Date.now();
+      var virtualMs = 0;
+      var active = false;
+      var booted = false;
+      var nextRafId = 1;
+      var nextTimerId = 1;
+      var rafCallbacks = [];
+      var timers = [];
+
+      var nativePerfNow = window.performance.now.bind(window.performance);
+      var nativeDateNow = Date.now.bind(Date);
+      var nativeSetTimeout = window.setTimeout.bind(window);
+      var nativeClearTimeout = window.clearTimeout.bind(window);
+      var nativeSetInterval = window.setInterval.bind(window);
+      var nativeClearInterval = window.clearInterval.bind(window);
+      var nativeRAF = window.requestAnimationFrame.bind(window);
+      var nativeCAF = window.cancelAnimationFrame.bind(window);
+
+      function syncTimelineState(ms) {
+        var tSec = ms / 1000;
+        var p = durationSec > 0 ? Math.max(0, Math.min(1, tSec / durationSec)) : 0;
+        window.__VIDEO_DURATION__ = durationSec;
+        window.__VIDEO_TIME__ = tSec;
+        window.__VIDEO_PROGRESS__ = p;
+        if (document.documentElement) {
+          document.documentElement.style.setProperty("--progress", p.toFixed(4));
+          document.documentElement.style.setProperty("--time", tSec.toFixed(3) + "s");
+        }
+        if (document.body) {
+          document.body.style.setProperty("--progress", p.toFixed(4));
+          document.body.style.setProperty("--time", tSec.toFixed(3) + "s");
+        }
+        try {
+          document.getAnimations({ subtree: true }).forEach(function(a) {
+            a.pause();
+            a.currentTime = ms;
+          });
+        } catch (e) {}
+        document.querySelectorAll("video").forEach(function(v) {
+          try {
+            v.pause();
+            if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration, tSec);
+          } catch (e) {}
+        });
+      }
+
+      function installVirtualClock() {
+        if (active) return;
+        active = true;
+        virtualMs = 0;
+
+        window.performance.now = function() {
+          return virtualMs;
+        };
+        Date.now = function() {
+          return baseEpoch + virtualMs;
+        };
+        window.requestAnimationFrame = function(cb) {
+          var id = nextRafId++;
+          rafCallbacks.push({ id: id, cb: cb });
+          return id;
+        };
+        window.cancelAnimationFrame = function(id) {
+          rafCallbacks = rafCallbacks.filter(function(item) { return item.id !== id; });
+        };
+        window.setTimeout = function(fn, delay) {
+          var args = Array.prototype.slice.call(arguments, 2);
+          var id = nextTimerId++;
+          var ms = Math.max(0, Number(delay) || 0);
+          timers.push({ id: id, fn: fn, args: args, due: virtualMs + ms, interval: null });
+          return id;
+        };
+        window.clearTimeout = function(id) {
+          timers = timers.filter(function(t) { return t.id !== id; });
+        };
+        window.setInterval = function(fn, delay) {
+          var args = Array.prototype.slice.call(arguments, 2);
+          var id = nextTimerId++;
+          var ms = Math.max(4, Number(delay) || 16);
+          timers.push({ id: id, fn: fn, args: args, due: virtualMs + ms, interval: ms });
+          return id;
+        };
+        window.clearInterval = function(id) {
+          timers = timers.filter(function(t) { return t.id !== id; });
+        };
+      }
+
+      function runTickSlice(targetSliceMs) {
+        virtualMs = targetSliceMs;
+
+        var safety = 0;
+        while (safety++ < 250) {
+          timers.sort(function(a, b) { return a.due - b.due; });
+          var next = timers[0];
+          if (!next || next.due > virtualMs) break;
+          timers.shift();
+          if (next.interval !== null) {
+            timers.push({
+              id: next.id,
+              fn: next.fn,
+              args: next.args,
+              due: next.due + next.interval,
+              interval: next.interval
+            });
+          }
+          try {
+            if (typeof next.fn === "function") next.fn.apply(window, next.args);
+          } catch (err) {
+            console.error(err);
+          }
+        }
+
+        var batch = rafCallbacks.slice();
+        rafCallbacks = [];
+        for (var i = 0; i < batch.length; i++) {
+          try {
+            batch[i].cb(virtualMs);
+          } catch (err) {
+            console.error(err);
+          }
+        }
+      }
+
+      window.__devntomExportBridge = {
+        bootReady: false,
+        stepTo: async function(targetMs) {
+          if (!active) installVirtualClock();
+          if (targetMs > virtualMs) {
+            var step = 16.6667;
+            while (virtualMs + step < targetMs) {
+              runTickSlice(virtualMs + step);
+            }
+            runTickSlice(targetMs);
+          } else {
+            runTickSlice(targetMs);
+          }
+          syncTimelineState(targetMs);
+          try {
+            window.dispatchEvent(new CustomEvent("devntom:seek", { detail: { timeSec: targetMs / 1000, progress: window.__VIDEO_PROGRESS__ } }));
+          } catch (e) {}
+          await new Promise(function(resolve) {
+            nativeRAF(function() { nativeSetTimeout(resolve, 0); });
+          });
+        },
+        restore: function() {
+          window.performance.now = nativePerfNow;
+          Date.now = nativeDateNow;
+          window.setTimeout = nativeSetTimeout;
+          window.clearTimeout = nativeClearTimeout;
+          window.setInterval = nativeSetInterval;
+          window.clearInterval = nativeClearInterval;
+          window.requestAnimationFrame = nativeRAF;
+          window.cancelAnimationFrame = nativeCAF;
+        }
+      };
+
+      window.addEventListener("load", function() {
+        if (booted) return;
+        booted = true;
+        installVirtualClock();
+        syncTimelineState(0);
+        var encoded = "${encodedJs}";
+        if (encoded) {
+          try {
+            var bin = window.atob(encoded);
+            var bytes = new Uint8Array(bin.length);
+            for (var b = 0; b < bin.length; b++) bytes[b] = bin.charCodeAt(b);
+            var decoded = new TextDecoder().decode(bytes);
+            var s = document.createElement("script");
+            s.textContent = decoded;
+            document.body.appendChild(s);
+          } catch (err) {
+            console.error("Failed executing user HTML script:", err);
+          }
+        }
+        try {
+          document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+          window.dispatchEvent(new Event("load"));
+        } catch (e) {}
+        runTickSlice(0);
+        syncTimelineState(0);
+        window.__devntomExportBridge.bootReady = true;
+      });
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+export type CaptureEngineKind = "modern-screenshot" | "html2canvas-pro";
+
+export type FrameCapturer = {
+  engine: CaptureEngineKind;
+  capture: () => Promise<HTMLCanvasElement>;
+  dispose: () => void;
+};
+
+export async function createLiveIframeCapturer(
+  doc: Document,
+  sourceWidth: number,
+  sourceHeight: number,
+  bgColor: string
+): Promise<FrameCapturer> {
+  const rootEl = doc.body || doc.documentElement;
+  let msContext: Context<HTMLElement> | null = null;
+  let activeEngine: CaptureEngineKind = "modern-screenshot";
+
+  try {
+    msContext = await createContext(rootEl, {
+      width: sourceWidth,
+      height: sourceHeight,
+      scale: 1,
+      backgroundColor: bgColor,
+      autoDestruct: false,
+      timeout: 8000,
+      fetch: {
+        placeholderImage: TRANSPARENT_PIXEL,
+      },
+      font: {
+        preferredFormat: "woff2",
+      },
+    });
+  } catch {
+    activeEngine = "html2canvas-pro";
+  }
+
+  let testedFirstFrame = false;
+
+  const captureViaHtml2Canvas = async (): Promise<HTMLCanvasElement> => {
+    return html2canvas(rootEl, {
+      width: sourceWidth,
+      height: sourceHeight,
+      windowWidth: sourceWidth,
+      windowHeight: sourceHeight,
+      scale: 1,
+      backgroundColor: bgColor,
+      useCORS: true,
+      allowTaint: false,
+      logging: false,
+      normalizeDom: false,
+      imageTimeout: 6000,
+    });
+  };
+
+  return {
+    get engine() {
+      return activeEngine;
+    },
+    capture: async () => {
+      if (activeEngine === "modern-screenshot" && msContext) {
+        try {
+          const shot = await domToCanvas(msContext);
+          if (!testedFirstFrame) {
+            testedFirstFrame = true;
+            const checkCtx = shot.getContext("2d");
+            if (checkCtx) {
+              // Throws SecurityError on WebKit foreignObject taint or CORS taint
+              checkCtx.getImageData(0, 0, 1, 1);
+            }
+          }
+          return shot;
+        } catch {
+          activeEngine = "html2canvas-pro";
+          if (msContext) {
+            try {
+              destroyContext(msContext);
+            } catch {
+              // ignore
+            }
+            msContext = null;
+          }
+          return captureViaHtml2Canvas();
+        }
+      }
+      return captureViaHtml2Canvas();
+    },
+    dispose: () => {
+      if (msContext) {
+        try {
+          destroyContext(msContext);
+        } catch {
+          // ignore
+        }
+        msContext = null;
+      }
+    },
+  };
+}
+
+export async function pickWebCodecsConfig(
+  width: number,
+  height: number,
+  fps: number,
+  bitrateBps: number
+): Promise<{
+  encoderConfig: VideoEncoderConfig;
+  muxerCodec: "avc" | "vp9" | "av1";
+  label: string;
+} | null> {
+  if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
+    return null;
+  }
+
+  const pixels = width * height;
+  const avcCandidates =
+    pixels <= 921_600
+      ? ["avc1.4d401f", "avc1.64001f", "avc1.42001f", "avc1.42E01E"]
+      : ["avc1.64002a", "avc1.4d402a", "avc1.42002a", "avc1.640032", "avc1.42E01E"];
+
+  for (const codecStr of avcCandidates) {
+    for (const hw of ["no-preference", "prefer-hardware"] as const) {
+      const cfg: VideoEncoderConfig = {
+        codec: codecStr,
+        width,
+        height,
+        bitrate: bitrateBps,
+        framerate: fps,
+        hardwareAcceleration: hw,
+        avc: { format: "avc" },
+      };
+      try {
+        const support = await VideoEncoder.isConfigSupported(cfg);
+        if (support.supported && support.config) {
+          return { encoderConfig: support.config, muxerCodec: "avc", label: "MP4 (H.264)" };
+        }
+      } catch {
+        // try next
+      }
+    }
+  }
+
+  for (const alt of [
+    { codec: "vp09.00.10.08", muxerCodec: "vp9" as const, label: "MP4 (VP9)" },
+    { codec: "av01.0.08M.08", muxerCodec: "av1" as const, label: "MP4 (AV1)" },
+  ]) {
+    const cfg: VideoEncoderConfig = {
+      codec: alt.codec,
+      width,
+      height,
+      bitrate: bitrateBps,
+      framerate: fps,
+    };
+    try {
+      const support = await VideoEncoder.isConfigSupported(cfg);
+      if (support.supported && support.config) {
+        return { encoderConfig: support.config, muxerCodec: alt.muxerCodec, label: alt.label };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return null;
+}
+
+export function pickMediaRecorderMime(prefer: ExportFormat): {
+  mime: string;
+  ext: string;
+  label: string;
+} {
+  if (typeof MediaRecorder === "undefined") {
+    return { mime: "", ext: "webm", label: "WebM" };
+  }
+  const mp4Candidates = [
+    { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4", label: "MP4 (H.264)" },
+    { mime: "video/mp4;codecs=avc1", ext: "mp4", label: "MP4 (H.264)" },
+    { mime: "video/mp4", ext: "mp4", label: "MP4" },
+  ];
+  const webmCandidates = [
+    { mime: "video/webm;codecs=vp9", ext: "webm", label: "WebM (VP9)" },
+    { mime: "video/webm;codecs=vp8", ext: "webm", label: "WebM (VP8)" },
+    { mime: "video/webm", ext: "webm", label: "WebM" },
+  ];
+
+  const list = prefer === "mp4" ? [...mp4Candidates, ...webmCandidates] : webmCandidates;
+  for (const c of list) {
+    if (MediaRecorder.isTypeSupported(c.mime)) return c;
+  }
+  return { mime: "", ext: "webm", label: "WebM" };
+}
+
+export function drawCroppedCanvas(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLCanvasElement,
+  srcW: number,
+  srcH: number,
+  outW: number,
+  outH: number,
+  crop: CropRect,
+  fitMode: FitMode,
+  bgColor: string
+) {
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, outW, outH);
+
+  const sx = Math.max(0, Math.min(srcW - 2, (crop.x / 100) * srcW));
+  const sy = Math.max(0, Math.min(srcH - 2, (crop.y / 100) * srcH));
+  const sw = Math.max(2, Math.min(srcW - sx, (crop.w / 100) * srcW));
+  const sh = Math.max(2, Math.min(srcH - sy, (crop.h / 100) * srcH));
+
+  if (fitMode === "contain") {
+    const scale = Math.min(outW / sw, outH / sh);
+    const dw = sw * scale;
+    const dh = sh * scale;
+    const dx = (outW - dw) / 2;
+    const dy = (outH - dh) / 2;
+    ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
+  } else {
+    const scale = Math.max(outW / sw, outH / sh);
+    const dw = sw * scale;
+    const dh = sh * scale;
+    const dx = (outW - dw) / 2;
+    const dy = (outH - dh) / 2;
+    ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
+  }
+}

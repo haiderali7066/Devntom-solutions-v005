@@ -25,28 +25,35 @@ import {
   Play,
   RotateCcw,
   Settings2,
-  Smartphone,
   SlidersHorizontal,
+  Smartphone,
   Square,
   Unlock,
   Upload,
 } from "lucide-react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
+import {
+  buildExportSandboxSrcDoc,
+  buildLivePreviewSrcDoc,
+  clampCrop,
+  createLiveIframeCapturer,
+  drawCroppedCanvas,
+  evenPx,
+  fitCropToAspect,
+  parseUploadedHtmlDocument,
+  pickMediaRecorderMime,
+  pickWebCodecsConfig,
+  type CropRect,
+  type ExportFormat,
+  type FitMode,
+  type MotionStyle,
+} from "./htmlVideoEngine";
 
 type FormatId = "reels" | "landscape" | "square" | "custom";
 type SourceMode = "auto" | "desktop" | "square" | "reels";
-type FitMode = "cover" | "contain";
-type MotionStyle = "none" | "fade" | "zoom-in" | "slide-up";
-type ExportFormat = "mp4" | "webm";
 type MobileTab = "preview" | "code" | "crop" | "settings";
+type CodeTab = "html" | "css" | "js" | "head";
 type CropDragKind = "move" | "nw" | "ne" | "sw" | "se";
-
-type CropRect = {
-  x: number; // 0..100 percentage of source width
-  y: number; // 0..100 percentage of source height
-  w: number; // 5..100 percentage of source width
-  h: number; // 5..100 percentage of source height
-};
 
 type TemplatePreset = {
   id: string;
@@ -56,6 +63,8 @@ type TemplatePreset = {
   bg: string;
   html: string;
   css: string;
+  js: string;
+  headTags: string;
 };
 
 const TEMPLATES: readonly TemplatePreset[] = [
@@ -65,6 +74,7 @@ const TEMPLATES: readonly TemplatePreset[] = [
     defaultFormat: "landscape",
     duration: 5,
     bg: "#050E1F",
+    headTags: "",
     html: `<div class="stage">
   <div class="orb orb-1"></div>
   <div class="orb orb-2"></div>
@@ -73,9 +83,9 @@ const TEMPLATES: readonly TemplatePreset[] = [
     <h1>Ship faster with <span>automated</span> systems.</h1>
     <p class="lead">Turn scattered spreadsheets, bookings, and manual ops into one unified web platform built for scale.</p>
     <div class="metrics">
-      <div class="m"><strong>3.4x</strong><span>Lead Conversion</span></div>
-      <div class="m"><strong>42 hrs</strong><span>Saved Weekly</span></div>
-      <div class="m"><strong>99.9%</strong><span>Uptime SLA</span></div>
+      <div class="m"><strong id="m1">3.4x</strong><span>Lead Conversion</span></div>
+      <div class="m"><strong id="m2">42 hrs</strong><span>Saved Weekly</span></div>
+      <div class="m"><strong id="m3">99.9%</strong><span>Uptime SLA</span></div>
     </div>
   </div>
 </div>`,
@@ -169,19 +179,22 @@ h1 span { color: #6EA1FF; }
   from { transform: translate(0, 0) scale(1); }
   to { transform: translate(-40px, 28px) scale(1.12); }
 }`,
+    js: "",
   },
   {
-    id: "social-reel",
-    name: "Promo Reel 9:16",
+    id: "js-counter-reel",
+    name: "JS Counter Reel",
     defaultFormat: "reels",
     duration: 5,
     bg: "#071428",
+    headTags: "",
     html: `<div class="reel">
-  <div class="kicker">NEW RELEASE</div>
-  <h2>Websites built to <b>convert.</b></h2>
-  <p class="sub">Next.js speed + technical SEO + WhatsApp lead funnels engineered for mobile.</p>
+  <div class="kicker">LIVE JS TELEMETRY</div>
+  <h2>Revenue up <span id="counter">0</span>%</h2>
+  <p class="sub">Real JavaScript counters, canvas charts, and CSS motion rendered straight to MP4.</p>
+  <canvas id="spark" width="920" height="240"></canvas>
   <div class="progress-track">
-    <div class="progress-bar"></div>
+    <div class="progress-bar" id="bar"></div>
   </div>
   <div class="cta-box">devntomsolutions.com</div>
 </div>`,
@@ -189,13 +202,13 @@ h1 span { color: #6EA1FF; }
 .reel {
   width: 100%;
   height: 100%;
-  padding: 88px 64px;
+  padding: 96px 64px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   color: #ffffff;
-  background: radial-gradient(circle at 80% 20%, #0047AB 0%, #071428 55%, #02050B 100%);
+  background: radial-gradient(circle at 80% 18%, #0047AB 0%, #071428 55%, #02050B 100%);
 }
 .kicker {
   font-size: 16px;
@@ -204,21 +217,28 @@ h1 span { color: #6EA1FF; }
   color: #93C5FD;
 }
 h2 {
-  margin-top: 24px;
-  font-size: 82px;
-  line-height: 1.02;
-  font-weight: 300;
-  animation: popIn 0.9s cubic-bezier(.16,1,.3,1) both;
+  margin-top: 22px;
+  font-size: 78px;
+  line-height: 1.03;
+  font-weight: 700;
 }
-h2 b { font-weight: 800; color: #6EA1FF; }
+h2 span { color: #38BDF8; font-variant-numeric: tabular-nums; }
 .sub {
-  margin-top: 28px;
-  font-size: 32px;
+  margin-top: 24px;
+  font-size: 28px;
   line-height: 1.45;
   color: #DCE7FB;
 }
+#spark {
+  margin-top: 40px;
+  width: 100%;
+  height: 220px;
+  border-radius: 16px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.12);
+}
 .progress-track {
-  margin-top: 52px;
+  margin-top: 36px;
   height: 12px;
   width: 100%;
   border-radius: 999px;
@@ -227,11 +247,11 @@ h2 b { font-weight: 800; color: #6EA1FF; }
 }
 .progress-bar {
   height: 100%;
-  width: calc(var(--progress, 0.5) * 100%);
+  width: 0%;
   background: linear-gradient(90deg, #2F7BFF, #34D399);
 }
 .cta-box {
-  margin-top: 48px;
+  margin-top: 44px;
   align-self: flex-start;
   padding: 22px 38px;
   border-radius: 14px;
@@ -239,18 +259,142 @@ h2 b { font-weight: 800; color: #6EA1FF; }
   color: #0B1F3B;
   font-size: 26px;
   font-weight: 700;
-}
-@keyframes popIn {
-  from { opacity: 0; transform: translateY(28px); }
-  to { opacity: 1; transform: translateY(0); }
 }`,
+    js: `const counterEl = document.getElementById("counter");
+const barEl = document.getElementById("bar");
+const canvas = document.getElementById("spark");
+const ctx = canvas.getContext("2d");
+
+const points = [22, 34, 29, 48, 44, 68, 74, 96, 118, 140];
+const start = performance.now();
+
+function draw(now) {
+  const elapsed = (now - start) / 1000;
+  const duration = window.__VIDEO_DURATION__ || 5;
+  const p = Math.min(1, Math.max(0, elapsed / duration));
+  const eased = 1 - Math.pow(1 - p, 3);
+
+  counterEl.textContent = Math.round(eased * 140);
+  barEl.style.width = (p * 100).toFixed(2) + "%";
+
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  ctx.strokeStyle = "rgba(147,197,253,0.14)";
+  ctx.lineWidth = 1;
+  for (let i = 1; i <= 3; i++) {
+    const y = (h / 4) * i;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  const maxVisible = Math.max(1, Math.floor(eased * (points.length - 1)) + 1);
+  ctx.strokeStyle = "#38BDF8";
+  ctx.lineWidth = 6;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  for (let i = 0; i < maxVisible; i++) {
+    const x = 40 + (i / (points.length - 1)) * (w - 80);
+    const y = h - 36 - (points[i] / 150) * (h - 72);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  if (p < 1) requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);`,
+  },
+  {
+    id: "canvas-particles",
+    name: "Canvas Orbit Grid",
+    defaultFormat: "square",
+    duration: 5,
+    bg: "#040814",
+    headTags: "",
+    html: `<canvas id="bg"></canvas>
+<div class="overlay">
+  <p class="tag">GENERATIVE CANVAS + JS</p>
+  <h2>Connected Systems</h2>
+  <p class="desc">Full HTML5 Canvas physics &amp; JavaScript particle loops export frame-by-frame to crisp MP4.</p>
+</div>`,
+    css: `* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, -apple-system, sans-serif; color: #fff; background: #040814; }
+#bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.overlay {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  padding: 72px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: linear-gradient(180deg, rgba(4,8,20,0.05) 30%, rgba(4,8,20,0.88) 100%);
+}
+.tag { font-size: 14px; font-weight: 700; letter-spacing: 0.22em; color: #38BDF8; }
+h2 { margin-top: 14px; font-size: 64px; font-weight: 800; letter-spacing: -0.03em; }
+.desc { margin-top: 16px; font-size: 24px; line-height: 1.45; color: #CBD5E1; max-width: 780px; }`,
+    js: `const c = document.getElementById("bg");
+const ctx = c.getContext("2d");
+const w = (c.width = window.innerWidth || 1080);
+const h = (c.height = window.innerHeight || 1080);
+
+const nodes = Array.from({ length: 24 }, (_, i) => ({
+  angle: (i / 24) * Math.PI * 2,
+  radius: 170 + (i % 4) * 75,
+  speed: 0.65 + (i % 3) * 0.35,
+  size: 5 + (i % 3) * 3
+}));
+
+const t0 = performance.now();
+function loop(now) {
+  const sec = (now - t0) / 1000;
+  ctx.fillStyle = "#040814";
+  ctx.fillRect(0, 0, w, h);
+
+  const cx = w * 0.5;
+  const cy = h * 0.42;
+  const pts = nodes.map((n) => ({
+    x: cx + Math.cos(n.angle + sec * n.speed) * n.radius,
+    y: cy + Math.sin(n.angle + sec * n.speed) * (n.radius * 0.72),
+    r: n.size
+  }));
+
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < pts.length; i++) {
+    for (let j = i + 1; j < pts.length; j++) {
+      const dist = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
+      if (dist < 220) {
+        ctx.beginPath();
+        ctx.moveTo(pts[i].x, pts[i].y);
+        ctx.lineTo(pts[j].x, pts[j].y);
+        ctx.stroke();
+      }
+    }
+  }
+
+  for (const p of pts) {
+    ctx.fillStyle = "#60A5FA";
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);`,
   },
   {
     id: "square-card",
-    name: "Square Product Card",
+    name: "Minimal Editorial",
     defaultFormat: "square",
     duration: 5,
     bg: "#F4F8FE",
+    headTags: "",
     html: `<div class="canvas">
   <div class="frame">
     <p class="kicker">SYSTEM ARCHITECTURE</p>
@@ -310,435 +454,9 @@ blockquote {
   from { opacity: 0; transform: translateY(20px); }
   to { opacity: 1; transform: translateY(0); }
 }`,
+    js: "",
   },
 ];
-
-function evenPx(val: number, min = 240, max = 2560): number {
-  const clamped = Math.max(min, Math.min(max, Math.round(val)));
-  return clamped % 2 === 0 ? clamped : Math.max(min, clamped - 1);
-}
-
-function clampCrop(c: CropRect): CropRect {
-  const w = Math.max(10, Math.min(100, c.w));
-  const h = Math.max(10, Math.min(100, c.h));
-  const x = Math.max(0, Math.min(100 - w, c.x));
-  const y = Math.max(0, Math.min(100 - h, c.y));
-  return {
-    x: Math.round(x * 10) / 10,
-    y: Math.round(y * 10) / 10,
-    w: Math.round(w * 10) / 10,
-    h: Math.round(h * 10) / 10,
-  };
-}
-
-function fitCropToAspect(
-  srcW: number,
-  srcH: number,
-  targetW: number,
-  targetH: number
-): CropRect {
-  const targetRatio = targetW / Math.max(1, targetH);
-  const srcRatio = srcW / Math.max(1, srcH);
-
-  if (Math.abs(targetRatio - srcRatio) < 0.01) {
-    return { x: 0, y: 0, w: 100, h: 100 };
-  }
-  if (srcRatio > targetRatio) {
-    // Source is wider than target -> crop left/right cleanly centered
-    const wPct = (targetRatio / srcRatio) * 100;
-    return clampCrop({ x: (100 - wPct) / 2, y: 0, w: wPct, h: 100 });
-  }
-  // Source is taller than target -> crop top/bottom centered
-  const hPct = (srcRatio / targetRatio) * 100;
-  return clampCrop({ x: 0, y: (100 - hPct) / 2, w: 100, h: hPct });
-}
-
-function sanitizeXmlMarkup(raw: string): {
-  bodyMarkup: string;
-  bodyClass: string;
-  bodyStyle: string;
-  extractedStyles: string;
-} {
-  try {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(raw, "text/html");
-    const styles = Array.from(doc.querySelectorAll("style"))
-      .map((s) => s.textContent ?? "")
-      .join("\n");
-
-    doc.querySelectorAll("script, iframe, object, embed, noscript, style").forEach((n) => n.remove());
-    doc.querySelectorAll("*").forEach((el) => {
-      for (const attr of Array.from(el.attributes)) {
-        const name = attr.name.toLowerCase();
-        if (name.startsWith("on")) el.removeAttribute(attr.name);
-        if ((name === "href" || name === "src") && /^javascript:/i.test(attr.value.trim())) {
-          el.removeAttribute(attr.name);
-        }
-      }
-    });
-
-    const serializer = new XMLSerializer();
-    const childrenXhtml = Array.from(doc.body.childNodes)
-      .map((node) => {
-        try {
-          return serializer.serializeToString(node);
-        } catch {
-          return "";
-        }
-      })
-      .join("");
-
-    return {
-      bodyMarkup: childrenXhtml,
-      bodyClass: doc.body.getAttribute("class") ?? "",
-      bodyStyle: doc.body.getAttribute("style") ?? "",
-      extractedStyles: styles,
-    };
-  } catch {
-    return {
-      bodyMarkup: raw,
-      bodyClass: "",
-      bodyStyle: "",
-      extractedStyles: "",
-    };
-  }
-}
-
-function escapeXmlAttr(v: string): string {
-  return v
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-function buildFrameSvgDataUrl(opts: {
-  html: string;
-  css: string;
-  bodyClass?: string;
-  bodyStyle?: string;
-  width: number;
-  height: number;
-  bgColor: string;
-  paddingPx: number;
-  timeSec: number;
-  durationSec: number;
-  motion: MotionStyle;
-  assetCache?: Map<string, string>;
-  stripExternalAssets?: boolean;
-}): string {
-  const {
-    html,
-    css,
-    bodyClass = "",
-    bodyStyle = "",
-    width,
-    height,
-    bgColor,
-    paddingPx,
-    timeSec,
-    durationSec,
-    motion,
-    assetCache,
-    stripExternalAssets = false,
-  } = opts;
-
-  const progress = durationSec > 0 ? Math.max(0, Math.min(1, timeSec / durationSec)) : 0;
-  let wrapperTransform = "";
-  let wrapperOpacity = 1;
-  const easeOut = 1 - Math.pow(1 - Math.min(1, progress * 3), 3);
-
-  if (motion === "fade") {
-    const fadeOut = progress > 0.85 ? (1 - progress) / 0.15 : 1;
-    wrapperOpacity = Math.max(0, Math.min(1, easeOut * fadeOut));
-  } else if (motion === "zoom-in") {
-    const scale = 1 + progress * 0.08;
-    wrapperTransform = `scale(${scale.toFixed(4)})`;
-    wrapperOpacity = Math.min(1, easeOut);
-  } else if (motion === "slide-up") {
-    const dy = (1 - easeOut) * 44;
-    wrapperTransform = `translateY(${dy.toFixed(1)}px)`;
-    wrapperOpacity = easeOut;
-  }
-
-  // Inline cached CORS images or safely neutralize blocked external URLs during fallback pass
-  let processedHtml = html;
-  let processedCss = css;
-  if (assetCache && assetCache.size > 0) {
-    assetCache.forEach((dataUrl, remoteUrl) => {
-      if (processedHtml.includes(remoteUrl)) {
-        processedHtml = processedHtml.split(remoteUrl).join(dataUrl);
-      }
-      if (processedCss.includes(remoteUrl)) {
-        processedCss = processedCss.split(remoteUrl).join(dataUrl);
-      }
-    });
-  }
-
-  if (stripExternalAssets) {
-    processedHtml = processedHtml.replace(
-      /(<img\b[^>]*?\ssrc=)(["'])https?:\/\/[^"']*\2/gi,
-      '$1$2data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7$2'
-    );
-    processedCss = processedCss
-      .replace(/@import\s+url\([^)]+\);?/gi, "")
-      .replace(/url\((["']?)https?:\/\/[^)]+\1\)/gi, "none");
-  }
-
-  const parsed = sanitizeXmlMarkup(processedHtml);
-  const mergedCss = [processedCss, parsed.extractedStyles]
-    .filter((s) => s.trim().length > 0)
-    .join("\n")
-    .replace(/<\/style>/gi, "")
-    .replace(/\]\]>/g, "] ]>");
-
-  const scrubCss = `
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: ${width}px;
-      height: ${height}px;
-      overflow: hidden;
-      background: ${bgColor};
-    }
-    body {
-      position: relative;
-      box-sizing: border-box;
-      padding: ${paddingPx}px;
-      opacity: ${wrapperOpacity.toFixed(4)};
-      transform: ${wrapperTransform || "none"};
-      transform-origin: center center;
-    }
-    body, body *, body *::before, body *::after {
-      animation-delay: -${timeSec.toFixed(4)}s !important;
-      animation-play-state: paused !important;
-    }
-  `.replace(/\]\]>/g, "] ]>");
-
-  const mergedBodyStyle = [
-    parsed.bodyStyle,
-    bodyStyle,
-    `--progress:${progress.toFixed(4)};`,
-    `--time:${timeSec.toFixed(3)}s;`,
-  ]
-    .filter(Boolean)
-    .join(";");
-
-  const mergedBodyClass = [bodyClass, parsed.bodyClass].filter(Boolean).join(" ");
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <foreignObject x="0" y="0" width="${width}" height="${height}">
-    <html xmlns="http://www.w3.org/1999/xhtml">
-      <head>
-        <meta charset="utf-8" />
-        <style>/*<![CDATA[*/\n${mergedCss}\n${scrubCss}\n/*]]>*/</style>
-      </head>
-      <body${mergedBodyClass ? ` class="${escapeXmlAttr(mergedBodyClass)}"` : ""}${mergedBodyStyle ? ` style="${escapeXmlAttr(mergedBodyStyle)}"` : ""}>
-        ${parsed.bodyMarkup}
-      </body>
-    </html>
-  </foreignObject>
-</svg>`;
-
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-function loadSvgImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new window.Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("SVG rasterization failed"));
-    img.src = src;
-  });
-}
-
-async function renderFrameImageWithFallback(opts: {
-  html: string;
-  css: string;
-  bodyClass: string;
-  bodyStyle: string;
-  width: number;
-  height: number;
-  bgColor: string;
-  paddingPx: number;
-  timeSec: number;
-  durationSec: number;
-  motion: MotionStyle;
-  assetCache: Map<string, string>;
-}): Promise<{ img: HTMLImageElement; strippedExternal: boolean }> {
-  const primarySvg = buildFrameSvgDataUrl({ ...opts, stripExternalAssets: false });
-  try {
-    const img = await loadSvgImage(primarySvg);
-    return { img, strippedExternal: false };
-  } catch {
-    const fallbackSvg = buildFrameSvgDataUrl({ ...opts, stripExternalAssets: true });
-    const img = await loadSvgImage(fallbackSvg);
-    return { img, strippedExternal: true };
-  }
-}
-
-async function prefetchExternalAssets(
-  html: string,
-  css: string,
-  cache: Map<string, string>
-): Promise<void> {
-  const urls = new Set<string>();
-  const attrRe = /(?:src|href)=["'](https?:\/\/[^"']+)["']/gi;
-  const cssUrlRe = /url\(["']?(https?:\/\/[^"')]+)["']?\)/gi;
-
-  for (const m of html.matchAll(attrRe)) urls.add(m[1]);
-  for (const m of css.matchAll(cssUrlRe)) urls.add(m[1]);
-
-  await Promise.all(
-    Array.from(urls)
-      .slice(0, 12)
-      .map(async (url) => {
-        if (cache.has(url)) return;
-        try {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 3500);
-          const res = await fetch(url, { mode: "cors", signal: controller.signal });
-          clearTimeout(timer);
-          if (!res.ok) return;
-          const blob = await res.blob();
-          if (blob.size > 4_000_000) return;
-          const dataUrl = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : "");
-            reader.readAsDataURL(blob);
-          });
-          if (dataUrl) cache.set(url, dataUrl);
-        } catch {
-          // Non-CORS URLs gracefully fall back during SVG frame render
-        }
-      })
-  );
-}
-
-async function pickWebCodecsConfig(
-  width: number,
-  height: number,
-  fps: number,
-  bitrateBps: number
-): Promise<{
-  encoderConfig: VideoEncoderConfig;
-  muxerCodec: "avc" | "vp9" | "av1";
-  label: string;
-} | null> {
-  if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
-    return null;
-  }
-
-  const pixels = width * height;
-  const avcCandidates =
-    pixels <= 921_600
-      ? ["avc1.4d401f", "avc1.64001f", "avc1.42001f", "avc1.42E01E"]
-      : ["avc1.64002a", "avc1.4d402a", "avc1.42002a", "avc1.640032", "avc1.42E01E"];
-
-  for (const codecStr of avcCandidates) {
-    for (const hw of ["no-preference", "prefer-hardware"] as const) {
-      const cfg: VideoEncoderConfig = {
-        codec: codecStr,
-        width,
-        height,
-        bitrate: bitrateBps,
-        framerate: fps,
-        hardwareAcceleration: hw,
-        avc: { format: "avc" },
-      };
-      try {
-        const support = await VideoEncoder.isConfigSupported(cfg);
-        if (support.supported && support.config) {
-          return { encoderConfig: support.config, muxerCodec: "avc", label: "MP4 (H.264)" };
-        }
-      } catch {
-        // try next
-      }
-    }
-  }
-
-  for (const alt of [
-    { codec: "vp09.00.10.08", muxerCodec: "vp9" as const, label: "MP4 (VP9)" },
-    { codec: "av01.0.08M.08", muxerCodec: "av1" as const, label: "MP4 (AV1)" },
-  ]) {
-    const cfg: VideoEncoderConfig = {
-      codec: alt.codec,
-      width,
-      height,
-      bitrate: bitrateBps,
-      framerate: fps,
-    };
-    try {
-      const support = await VideoEncoder.isConfigSupported(cfg);
-      if (support.supported && support.config) {
-        return { encoderConfig: support.config, muxerCodec: alt.muxerCodec, label: alt.label };
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  return null;
-}
-
-function pickMediaRecorderMime(prefer: ExportFormat): { mime: string; ext: string; label: string } {
-  if (typeof MediaRecorder === "undefined") {
-    return { mime: "", ext: "webm", label: "WebM" };
-  }
-  const mp4Candidates = [
-    { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4", label: "MP4 (H.264)" },
-    { mime: "video/mp4;codecs=avc1", ext: "mp4", label: "MP4 (H.264)" },
-    { mime: "video/mp4", ext: "mp4", label: "MP4" },
-  ];
-  const webmCandidates = [
-    { mime: "video/webm;codecs=vp9", ext: "webm", label: "WebM (VP9)" },
-    { mime: "video/webm;codecs=vp8", ext: "webm", label: "WebM (VP8)" },
-    { mime: "video/webm", ext: "webm", label: "WebM" },
-  ];
-
-  const list = prefer === "mp4" ? [...mp4Candidates, ...webmCandidates] : webmCandidates;
-  for (const c of list) {
-    if (MediaRecorder.isTypeSupported(c.mime)) return c;
-  }
-  return { mime: "", ext: "webm", label: "WebM" };
-}
-
-function drawCroppedFrame(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  srcW: number,
-  srcH: number,
-  outW: number,
-  outH: number,
-  crop: CropRect,
-  fitMode: FitMode,
-  bgColor: string
-) {
-  ctx.fillStyle = bgColor;
-  ctx.fillRect(0, 0, outW, outH);
-
-  const sx = Math.max(0, Math.min(srcW - 2, (crop.x / 100) * srcW));
-  const sy = Math.max(0, Math.min(srcH - 2, (crop.y / 100) * srcH));
-  const sw = Math.max(2, Math.min(srcW - sx, (crop.w / 100) * srcW));
-  const sh = Math.max(2, Math.min(srcH - sy, (crop.h / 100) * srcH));
-
-  if (fitMode === "contain") {
-    const scale = Math.min(outW / sw, outH / sh);
-    const dw = sw * scale;
-    const dh = sh * scale;
-    const dx = (outW - dw) / 2;
-    const dy = (outH - dh) / 2;
-    ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
-  } else {
-    // Cover-fill output dimensions preserving source crop aspect without stretching
-    const scale = Math.max(outW / sw, outH / sh);
-    const dw = sw * scale;
-    const dh = sh * scale;
-    const dx = (outW - dw) / 2;
-    const dy = (outH - dh) / 2;
-    ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
-  }
-}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -752,30 +470,32 @@ const controlInputCls =
 export default function HtmlToVideoClient() {
   const [templateId, setTemplateId] = useState<string>(TEMPLATES[0].id);
   const [uploadedName, setUploadedName] = useState<string>("");
-  const [editorTab, setEditorTab] = useState<"html" | "css">("html");
+  const [codeTab, setCodeTab] = useState<CodeTab>("html");
   const [mobileTab, setMobileTab] = useState<MobileTab>("preview");
   const [desktopSideTab, setDesktopSideTab] = useState<"code" | "crop" | "settings">("code");
 
   const [html, setHtml] = useState<string>(TEMPLATES[0].html);
   const [css, setCss] = useState<string>(TEMPLATES[0].css);
+  const [js, setJs] = useState<string>(TEMPLATES[0].js);
+  const [headTags, setHeadTags] = useState<string>(TEMPLATES[0].headTags);
   const [bodyClass, setBodyClass] = useState<string>("");
   const [bodyStyle, setBodyStyle] = useState<string>("");
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
-  // Format & Resolution state
+  // Format & Resolution
   const [formatId, setFormatId] = useState<FormatId>("landscape");
   const [landscapeQuality, setLandscapeQuality] = useState<"1080p" | "720p">("1080p");
   const [customW, setCustomW] = useState<number>(1080);
   const [customH, setCustomH] = useState<number>(1350);
 
-  // Source Viewport & Interactive Cropper
+  // Source Viewport & Cropper
   const [sourceMode, setSourceMode] = useState<SourceMode>("auto");
   const [crop, setCrop] = useState<CropRect>({ x: 0, y: 0, w: 100, h: 100 });
   const [lockCropAspect, setLockCropAspect] = useState<boolean>(true);
   const [fitMode, setFitMode] = useState<FitMode>("cover");
   const [showSafeGrid, setShowSafeGrid] = useState<boolean>(false);
 
-  // Render settings
+  // Video Export Settings
   const [fps, setFps] = useState<number>(30);
   const [duration, setDuration] = useState<number>(TEMPLATES[0].duration);
   const [bitrateMbps, setBitrateMbps] = useState<number>(8);
@@ -784,12 +504,13 @@ export default function HtmlToVideoClient() {
   const [paddingPx, setPaddingPx] = useState<number>(0);
   const [motion, setMotion] = useState<MotionStyle>("none");
 
-  // Playback & Export status
-  const [currentTime, setCurrentTime] = useState<number>(0.8);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  // Playback & Export State
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [previewNonce, setPreviewNonce] = useState<number>(0);
   const [exportStatus, setExportStatus] = useState<"idle" | "rendering" | "done" | "error">("idle");
   const [progressPct, setProgressPct] = useState<number>(0);
-  const [statusNotice, setStatusNotice] = useState<string>("");
+  const [engineBadge, setEngineBadge] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [videoOutput, setVideoOutput] = useState<{
     url: string;
@@ -803,10 +524,13 @@ export default function HtmlToVideoClient() {
   } | null>(null);
   const [posterUrl, setPosterUrl] = useState<string>("");
 
-  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const cropSourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Measured box sizes for crisp proportional scaling of the live preview & cropper iframes
+  const [previewBoxSize, setPreviewBoxSize] = useState<{ w: number; h: number }>({ w: 640, h: 360 });
+  const [cropBoxSize, setCropBoxSize] = useState<{ w: number; h: number }>({ w: 320, h: 180 });
+
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
+  const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const cropStageRef = useRef<HTMLDivElement | null>(null);
-  const assetCacheRef = useRef<Map<string, string>>(new Map());
   const cancelRenderRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -845,151 +569,103 @@ export default function HtmlToVideoClient() {
   const isCropActive =
     crop.x > 0.2 || crop.y > 0.2 || crop.w < 99.8 || crop.h < 99.8;
 
-  // Clean up object URLs on unmount/replacement
+  // Debounced live srcDoc so preview iframe executes real HTML + CSS + JS without thrashing on every keystroke
+  const [debouncedCode, setDebouncedCode] = useState({
+    html,
+    css,
+    js,
+    headTags,
+    bodyClass,
+    bodyStyle,
+    bgColor,
+    paddingPx,
+    duration,
+    motion,
+    srcW: sourceSize.width,
+    srcH: sourceSize.height,
+  });
+
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setDebouncedCode({
+        html,
+        css,
+        js,
+        headTags,
+        bodyClass,
+        bodyStyle,
+        bgColor,
+        paddingPx,
+        duration,
+        motion,
+        srcW: sourceSize.width,
+        srcH: sourceSize.height,
+      });
+    }, 180);
+    return () => clearTimeout(id);
+  }, [
+    bgColor,
+    bodyClass,
+    bodyStyle,
+    css,
+    duration,
+    headTags,
+    html,
+    js,
+    motion,
+    paddingPx,
+    sourceSize.height,
+    sourceSize.width,
+  ]);
+
+  const previewSrcDoc = useMemo(() => {
+    return buildLivePreviewSrcDoc({
+      html: debouncedCode.html,
+      css: debouncedCode.css,
+      js: debouncedCode.js,
+      headTags: debouncedCode.headTags,
+      bodyClass: debouncedCode.bodyClass,
+      bodyStyle: debouncedCode.bodyStyle,
+      width: debouncedCode.srcW,
+      height: debouncedCode.srcH,
+      bgColor: debouncedCode.bgColor,
+      paddingPx: debouncedCode.paddingPx,
+      durationSec: debouncedCode.duration,
+      motion: debouncedCode.motion,
+    });
+  }, [debouncedCode]);
+
+  // Cleanup video object URL on replace/unmount
   useEffect(() => {
     return () => {
       if (videoOutput?.url) URL.revokeObjectURL(videoOutput.url);
     };
   }, [videoOutput]);
 
-  const selectFormat = (next: FormatId) => {
-    setFormatId(next);
-    const target =
-      next === "reels"
-        ? { w: 1080, h: 1920 }
-        : next === "landscape"
-          ? landscapeQuality === "720p"
-            ? { w: 1280, h: 720 }
-            : { w: 1920, h: 1080 }
-          : next === "square"
-            ? { w: 1080, h: 1080 }
-            : { w: evenPx(customW), h: evenPx(customH) };
+  // Measure live preview stage & cropper container sizes cleanly
+  useEffect(() => {
+    const pEl = previewStageRef.current;
+    const cEl = cropStageRef.current;
+    if (typeof ResizeObserver === "undefined") return;
 
-    if (sourceMode === "auto") {
-      setCrop({ x: 0, y: 0, w: 100, h: 100 });
-    } else {
-      const s =
-        sourceMode === "desktop"
-          ? { w: 1920, h: 1080 }
-          : sourceMode === "square"
-            ? { w: 1080, h: 1080 }
-            : { w: 1080, h: 1920 };
-      setCrop(fitCropToAspect(s.w, s.h, target.w, target.h));
-    }
-    if (next === "custom") {
-      setDesktopSideTab("crop");
-    }
-  };
-
-  const selectSourceViewport = (nextSource: SourceMode) => {
-    setSourceMode(nextSource);
-    const s =
-      nextSource === "desktop"
-        ? { w: 1920, h: 1080 }
-        : nextSource === "square"
-          ? { w: 1080, h: 1080 }
-          : nextSource === "reels"
-            ? { w: 1080, h: 1920 }
-            : { w: outputSize.width, h: outputSize.height };
-    setCrop(fitCropToAspect(s.w, s.h, outputSize.width, outputSize.height));
-  };
-
-  const applyTemplate = (id: string) => {
-    const t = TEMPLATES.find((x) => x.id === id);
-    if (!t) return;
-    setTemplateId(t.id);
-    setUploadedName("");
-    setHtml(t.html);
-    setCss(t.css);
-    setBodyClass("");
-    setBodyStyle("");
-    setDuration(t.duration);
-    setBgColor(t.bg);
-    setCurrentTime(0.6);
-    setStatusNotice("");
-    setErrorMsg("");
-    setSourceMode("auto");
-    setCrop({ x: 0, y: 0, w: 100, h: 100 });
-    setFormatId(t.defaultFormat);
-  };
-
-  const processHtmlFile = useCallback(
-    async (file: File) => {
-      const text = await file.text();
-      if (!text.trim()) return;
-
-      setUploadedName(file.name);
-      setStatusNotice("");
-      setErrorMsg("");
-
-      try {
-        const parsed = new DOMParser().parseFromString(text, "text/html");
-        const styleParts = Array.from(parsed.querySelectorAll("style")).map(
-          (s) => s.textContent ?? ""
-        );
-
-        // Attempt CORS fetch of external stylesheet links
-        const linkHrefs = Array.from(parsed.querySelectorAll('link[rel="stylesheet"]'))
-          .map((l) => l.getAttribute("href"))
-          .filter((h): h is string => Boolean(h && /^https?:\/\//i.test(h)));
-
-        for (const href of linkHrefs.slice(0, 5)) {
-          try {
-            const res = await fetch(href, { mode: "cors" });
-            if (res.ok) styleParts.unshift(await res.text());
-          } catch {
-            // Skip CORS-blocked stylesheet
-          }
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width, height } = entry.contentRect;
+        if (width <= 0 || height <= 0) continue;
+        if (entry.target === pEl) {
+          setPreviewBoxSize({ w: width, h: height });
+        } else if (entry.target === cEl) {
+          setCropBoxSize({ w: width, h: height });
         }
-
-        const nextBodyClass = parsed.body?.getAttribute("class") ?? "";
-        const nextBodyStyle = parsed.body?.getAttribute("style") ?? "";
-        parsed.querySelectorAll("style, script, link[rel='stylesheet']").forEach((el) => el.remove());
-
-        const bodyHtml = parsed.body?.innerHTML?.trim() || text;
-        const combinedCss = styleParts.join("\n").trim();
-
-        setHtml(bodyHtml);
-        setCss(combinedCss);
-        setBodyClass(nextBodyClass);
-        setBodyStyle(nextBodyStyle);
-        setCurrentTime(0.4);
-
-        // Uploaded full HTML pages usually assume a 1920x1080 desktop layout unless already vertical
-        if (/<!doctype|<html/i.test(text) && sourceMode === "auto" && formatId !== "landscape") {
-          setSourceMode("desktop");
-          setCrop(fitCropToAspect(1920, 1080, outputSize.width, outputSize.height));
-        } else {
-          setCrop({ x: 0, y: 0, w: 100, h: 100 });
-        }
-
-        await prefetchExternalAssets(bodyHtml, combinedCss, assetCacheRef.current);
-      } catch {
-        setHtml(text);
-        setCss("");
-        setBodyClass("");
-        setBodyStyle("");
       }
-    },
-    [formatId, outputSize.height, outputSize.width, sourceMode]
-  );
+    });
 
-  const handleHtmlUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) void processHtmlFile(file);
-    e.target.value = "";
-  };
+    if (pEl) ro.observe(pEl);
+    if (cEl) ro.observe(cEl);
+    return () => ro.disconnect();
+  }, [mobileTab, desktopSideTab, formatId, sourceMode]);
 
-  const handleFileDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragOver(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file && (/\.html?$/i.test(file.name) || file.type === "text/html")) {
-      void processHtmlFile(file);
-    }
-  };
-
-  // Playback loop
+  // Timeline playback ticker for preview HUD & CSS var updates
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = 0;
@@ -1000,7 +676,12 @@ export default function HtmlToVideoClient() {
       lastTs = now;
       setCurrentTime((prev) => {
         const next = prev + dt;
-        return next >= duration ? 0 : next;
+        const wrapped = next >= duration ? 0 : next;
+        previewIframeRef.current?.contentWindow?.postMessage(
+          { type: "__devntom_vars", timeSec: wrapped },
+          "*"
+        );
+        return wrapped;
       });
       rafId = requestAnimationFrame(tick);
     };
@@ -1009,95 +690,7 @@ export default function HtmlToVideoClient() {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, duration]);
 
-  // Rasterize live output preview AND optional crop-source canvas
-  useEffect(() => {
-    let cancelled = false;
-    const outCanvas = previewCanvasRef.current;
-    const cropCanvas = cropSourceCanvasRef.current;
-    if (!outCanvas && !cropCanvas) return;
-
-    void renderFrameImageWithFallback({
-      html,
-      css,
-      bodyClass,
-      bodyStyle,
-      width: sourceSize.width,
-      height: sourceSize.height,
-      bgColor,
-      paddingPx,
-      timeSec: currentTime,
-      durationSec: duration,
-      motion,
-      assetCache: assetCacheRef.current,
-    })
-      .then(({ img, strippedExternal }) => {
-        if (cancelled) return;
-        if (strippedExternal) {
-          setStatusNotice(
-            "Some external non-CORS images in your HTML could not be embedded and were safely skipped for local MP4 capture."
-          );
-        }
-
-        if (outCanvas) {
-          if (outCanvas.width !== outputSize.width || outCanvas.height !== outputSize.height) {
-            outCanvas.width = outputSize.width;
-            outCanvas.height = outputSize.height;
-          }
-          const ctx = outCanvas.getContext("2d");
-          if (ctx) {
-            drawCroppedFrame(
-              ctx,
-              img,
-              sourceSize.width,
-              sourceSize.height,
-              outputSize.width,
-              outputSize.height,
-              crop,
-              fitMode,
-              bgColor
-            );
-          }
-        }
-
-        if (cropCanvas) {
-          if (cropCanvas.width !== sourceSize.width || cropCanvas.height !== sourceSize.height) {
-            cropCanvas.width = sourceSize.width;
-            cropCanvas.height = sourceSize.height;
-          }
-          const cctx = cropCanvas.getContext("2d");
-          if (cctx) {
-            cctx.fillStyle = bgColor;
-            cctx.fillRect(0, 0, sourceSize.width, sourceSize.height);
-            cctx.drawImage(img, 0, 0, sourceSize.width, sourceSize.height);
-          }
-        }
-      })
-      .catch(() => {
-        // Ignore transient invalid HTML mid-typing
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    bgColor,
-    bodyClass,
-    bodyStyle,
-    crop,
-    currentTime,
-    duration,
-    fitMode,
-    html,
-    css,
-    motion,
-    outputSize.height,
-    outputSize.width,
-    paddingPx,
-    sourceSize.height,
-    sourceSize.width,
-  ]);
-
-  // Interactive Pointer Cropper handlers (mouse + touch)
+  // Pointer cropper handlers (mouse + touch)
   useEffect(() => {
     const onPointerMove = (ev: PointerEvent) => {
       const drag = dragStateRef.current;
@@ -1141,7 +734,6 @@ export default function HtmlToVideoClient() {
       }
 
       if (drag.targetRatio && lockCropAspect) {
-        // Keep crop pixels matching output aspect ratio
         const sourceRatio = sourceSize.width / Math.max(1, sourceSize.height);
         const hFromW = (nextW * sourceRatio) / drag.targetRatio;
         if (nextY + hFromW <= 100 && hFromW >= 10) {
@@ -1193,110 +785,291 @@ export default function HtmlToVideoClient() {
     };
   };
 
-  // Download PNG snapshot of current cropped output frame
-  const downloadPoster = async () => {
-    const { img } = await renderFrameImageWithFallback({
-      html,
-      css,
-      bodyClass,
-      bodyStyle,
-      width: sourceSize.width,
-      height: sourceSize.height,
-      bgColor,
-      paddingPx,
-      timeSec: currentTime,
-      durationSec: duration,
-      motion,
-      assetCache: assetCacheRef.current,
-    });
-    const canvas = document.createElement("canvas");
-    canvas.width = outputSize.width;
-    canvas.height = outputSize.height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    drawCroppedFrame(
-      ctx,
-      img,
-      sourceSize.width,
-      sourceSize.height,
-      outputSize.width,
-      outputSize.height,
-      crop,
-      fitMode,
-      bgColor
-    );
-    const pngUrl = canvas.toDataURL("image/png");
-    const a = document.createElement("a");
-    a.href = pngUrl;
-    a.download = `html-frame-${outputSize.width}x${outputSize.height}.png`;
-    a.click();
+  const selectFormat = (next: FormatId) => {
+    setFormatId(next);
+    const target =
+      next === "reels"
+        ? { w: 1080, h: 1920 }
+        : next === "landscape"
+          ? landscapeQuality === "720p"
+            ? { w: 1280, h: 720 }
+            : { w: 1920, h: 1080 }
+          : next === "square"
+            ? { w: 1080, h: 1080 }
+            : { w: evenPx(customW), h: evenPx(customH) };
+
+    if (sourceMode === "auto") {
+      setCrop({ x: 0, y: 0, w: 100, h: 100 });
+    } else {
+      const s =
+        sourceMode === "desktop"
+          ? { w: 1920, h: 1080 }
+          : sourceMode === "square"
+            ? { w: 1080, h: 1080 }
+            : { w: 1080, h: 1920 };
+      setCrop(fitCropToAspect(s.w, s.h, target.w, target.h));
+    }
+    if (next === "custom") setDesktopSideTab("crop");
   };
 
-  // Primary HTML -> MP4 conversion (WebCodecs H.264 + mp4-muxer, with MediaRecorder fallback)
+  const selectSourceViewport = (nextSource: SourceMode) => {
+    setSourceMode(nextSource);
+    const s =
+      nextSource === "desktop"
+        ? { w: 1920, h: 1080 }
+        : nextSource === "square"
+          ? { w: 1080, h: 1080 }
+          : nextSource === "reels"
+            ? { w: 1080, h: 1920 }
+            : { w: outputSize.width, h: outputSize.height };
+    setCrop(fitCropToAspect(s.w, s.h, outputSize.width, outputSize.height));
+  };
+
+  const applyTemplate = (id: string) => {
+    const t = TEMPLATES.find((x) => x.id === id);
+    if (!t) return;
+    setTemplateId(t.id);
+    setUploadedName("");
+    setHtml(t.html);
+    setCss(t.css);
+    setJs(t.js);
+    setHeadTags(t.headTags);
+    setBodyClass("");
+    setBodyStyle("");
+    setDuration(t.duration);
+    setBgColor(t.bg);
+    setCurrentTime(0);
+    setIsPlaying(true);
+    setPreviewNonce((n) => n + 1);
+    setErrorMsg("");
+    setSourceMode("auto");
+    setCrop({ x: 0, y: 0, w: 100, h: 100 });
+    setFormatId(t.defaultFormat);
+  };
+
+  const processHtmlFile = useCallback(
+    async (file: File) => {
+      const raw = await file.text();
+      if (!raw.trim()) return;
+
+      const bundle = parseUploadedHtmlDocument(raw);
+      setUploadedName(file.name);
+      setHtml(bundle.html);
+      setCss(bundle.css);
+      setJs(bundle.js);
+      setHeadTags(bundle.headTags);
+      setBodyClass(bundle.bodyClass);
+      setBodyStyle(bundle.bodyStyle);
+      setCurrentTime(0);
+      setIsPlaying(true);
+      setPreviewNonce((n) => n + 1);
+      setErrorMsg("");
+
+      // Uploaded full HTML pages usually target 1920x1080 layout unless landscape already matches
+      if (/<!doctype|<html/i.test(raw) && sourceMode === "auto" && formatId !== "landscape") {
+        setSourceMode("desktop");
+        setCrop(fitCropToAspect(1920, 1080, outputSize.width, outputSize.height));
+      } else {
+        setCrop({ x: 0, y: 0, w: 100, h: 100 });
+      }
+    },
+    [formatId, outputSize.height, outputSize.width, sourceMode]
+  );
+
+  const handleHtmlUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) void processHtmlFile(file);
+    e.target.value = "";
+  };
+
+  const handleFileDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && (/\.html?$/i.test(file.name) || file.type === "text/html")) {
+      void processHtmlFile(file);
+    }
+  };
+
+  const togglePlay = () => {
+    const next = !isPlaying;
+    setIsPlaying(next);
+    if (next) {
+      previewIframeRef.current?.contentWindow?.postMessage(
+        { type: "__devntom_play", fromSec: currentTime >= duration - 0.05 ? 0 : currentTime },
+        "*"
+      );
+      if (currentTime >= duration - 0.05) {
+        setCurrentTime(0);
+        setPreviewNonce((n) => n + 1);
+      }
+    } else {
+      previewIframeRef.current?.contentWindow?.postMessage(
+        { type: "__devntom_seek", timeSec: currentTime },
+        "*"
+      );
+    }
+  };
+
+  const restartPreview = () => {
+    setCurrentTime(0);
+    setIsPlaying(true);
+    setPreviewNonce((n) => n + 1);
+  };
+
+  // Capture a single frame PNG straight from the live preview iframe
+  const downloadPoster = async () => {
+    const doc = previewIframeRef.current?.contentDocument;
+    if (!doc) return;
+    const capturer = await createLiveIframeCapturer(
+      doc,
+      sourceSize.width,
+      sourceSize.height,
+      bgColor
+    );
+    try {
+      const shot = await capturer.capture();
+      const canvas = document.createElement("canvas");
+      canvas.width = outputSize.width;
+      canvas.height = outputSize.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      drawCroppedCanvas(
+        ctx,
+        shot,
+        sourceSize.width,
+        sourceSize.height,
+        outputSize.width,
+        outputSize.height,
+        crop,
+        fitMode,
+        bgColor
+      );
+      const a = document.createElement("a");
+      a.href = canvas.toDataURL("image/png");
+      a.download = `html-frame-${outputSize.width}x${outputSize.height}.png`;
+      a.click();
+    } finally {
+      capturer.dispose();
+    }
+  };
+
+  // Full Live HTML + CSS + JS -> MP4 / WebM Conversion
   const startConversion = useCallback(async () => {
     setIsPlaying(false);
     cancelRenderRef.current = false;
     setExportStatus("rendering");
     setProgressPct(0);
     setErrorMsg("");
+    setEngineBadge("");
+
+    let exportIframe: HTMLIFrameElement | null = null;
+    let capturer: Awaited<ReturnType<typeof createLiveIframeCapturer>> | null = null;
 
     try {
-      await prefetchExternalAssets(html, css, assetCacheRef.current);
-
-      const width = evenPx(outputSize.width, 240, 2560);
-      const height = evenPx(outputSize.height, 240, 2560);
+      const outW = evenPx(outputSize.width, 240, 2560);
+      const outH = evenPx(outputSize.height, 240, 2560);
+      const srcW = sourceSize.width;
+      const srcH = sourceSize.height;
       const totalFrames = Math.max(2, Math.round(duration * fps));
       const bitrateBps = bitrateMbps * 1_000_000;
 
-      const renderCanvas = document.createElement("canvas");
-      renderCanvas.width = width;
-      renderCanvas.height = height;
-      const ctx = renderCanvas.getContext("2d");
-      if (!ctx) throw new Error("Unable to initialize 2D rendering canvas.");
-
-      // Render frame 0 for video poster
-      const { img: frame0Img, strippedExternal } = await renderFrameImageWithFallback({
-        html,
-        css,
-        bodyClass,
-        bodyStyle,
-        width: sourceSize.width,
-        height: sourceSize.height,
-        bgColor,
-        paddingPx,
-        timeSec: 0,
-        durationSec: duration,
-        motion,
-        assetCache: assetCacheRef.current,
+      // Mount hidden offscreen render iframe inside viewport so CSS, JS, fonts, and WebGL paint natively
+      exportIframe = document.createElement("iframe");
+      exportIframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
+      exportIframe.setAttribute("aria-hidden", "true");
+      Object.assign(exportIframe.style, {
+        position: "fixed",
+        left: "0",
+        top: "0",
+        width: `${srcW}px`,
+        height: `${srcH}px`,
+        border: "0",
+        opacity: "0.001",
+        pointerEvents: "none",
+        zIndex: "-9999",
       });
 
-      if (strippedExternal) {
-        setStatusNotice(
-          "External images without CORS headers were omitted so the browser can safely encode the MP4."
-        );
+      const exportDocHtml = buildExportSandboxSrcDoc({
+        html,
+        css,
+        js,
+        headTags,
+        bodyClass,
+        bodyStyle,
+        width: srcW,
+        height: srcH,
+        bgColor,
+        paddingPx,
+        durationSec: duration,
+        motion,
+      });
+
+      const loadDone = new Promise<void>((resolve, reject) => {
+        if (!exportIframe) return reject(new Error("Iframe mount failed"));
+        const timer = setTimeout(() => resolve(), 6000);
+        exportIframe.onload = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+
+      exportIframe.srcdoc = exportDocHtml;
+      document.body.appendChild(exportIframe);
+      await loadDone;
+
+      const iframeWin = exportIframe.contentWindow as
+        | (Window & {
+            __devntomExportBridge?: {
+              bootReady: boolean;
+              stepTo: (ms: number) => Promise<void>;
+              restore: () => void;
+            };
+          })
+        | null;
+      const iframeDoc = exportIframe.contentDocument;
+      if (!iframeWin || !iframeDoc) {
+        throw new Error("Unable to access HTML sandbox document for rendering.");
       }
 
-      drawCroppedFrame(
-        ctx,
-        frame0Img,
-        sourceSize.width,
-        sourceSize.height,
-        width,
-        height,
-        crop,
-        fitMode,
-        bgColor
-      );
+      // Wait briefly until bridge bootReady flag flips true (inline scripts & CDNs initialized)
+      for (let w = 0; w < 40; w++) {
+        if (iframeWin.__devntomExportBridge?.bootReady) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+
+      if (iframeDoc.fonts?.ready) {
+        await Promise.race([
+          iframeDoc.fonts.ready,
+          new Promise((r) => setTimeout(r, 2500)),
+        ]);
+      }
+      await new Promise((r) => setTimeout(r, 120));
+
+      const renderCanvas = document.createElement("canvas");
+      renderCanvas.width = outW;
+      renderCanvas.height = outH;
+      const ctx = renderCanvas.getContext("2d");
+      if (!ctx) throw new Error("Unable to initialize 2D output canvas.");
+
+      capturer = await createLiveIframeCapturer(iframeDoc, srcW, srcH, bgColor);
+
+      // Step to frame 0 and snapshot poster + confirm active capture engine
+      await iframeWin.__devntomExportBridge?.stepTo(0);
+      const frame0Shot = await capturer.capture();
+      setEngineBadge(capturer.engine);
+
+      drawCroppedCanvas(ctx, frame0Shot, srcW, srcH, outW, outH, crop, fitMode, bgColor);
       setPosterUrl(renderCanvas.toDataURL("image/png"));
 
       const baseSlug = uploadedName
         ? uploadedName.replace(/\.html?$/i, "").replace(/[^a-z0-9-_]+/gi, "-").toLowerCase()
         : templateId;
 
-      // Path A: True browser-native MP4 via WebCodecs + mp4-muxer
-      const wcConfig = exportFormat === "mp4"
-        ? await pickWebCodecsConfig(width, height, fps, bitrateBps)
-        : null;
+      const wcConfig =
+        exportFormat === "mp4"
+          ? await pickWebCodecsConfig(outW, outH, fps, bitrateBps)
+          : null;
 
       if (wcConfig) {
         const target = new ArrayBufferTarget();
@@ -1304,8 +1077,8 @@ export default function HtmlToVideoClient() {
           target,
           video: {
             codec: wcConfig.muxerCodec,
-            width,
-            height,
+            width: outW,
+            height: outH,
             frameRate: fps,
           },
           fastStart: "in-memory",
@@ -1317,7 +1090,7 @@ export default function HtmlToVideoClient() {
             muxer.addVideoChunk(chunk, meta);
           },
           error: (err) => {
-            encoderFailure = err instanceof Error ? err : new Error("WebCodecs encoder error.");
+            encoderFailure = err instanceof Error ? err : new Error("VideoEncoder failed.");
           },
         });
 
@@ -1342,35 +1115,13 @@ export default function HtmlToVideoClient() {
           const tSec = totalFrames > 1 ? (i / (totalFrames - 1)) * duration : 0;
           if (i % 3 === 0 || i === totalFrames - 1) setCurrentTime(tSec);
 
-          const { img } =
-            i === 0
-              ? { img: frame0Img }
-              : await renderFrameImageWithFallback({
-                  html,
-                  css,
-                  bodyClass,
-                  bodyStyle,
-                  width: sourceSize.width,
-                  height: sourceSize.height,
-                  bgColor,
-                  paddingPx,
-                  timeSec: tSec,
-                  durationSec: duration,
-                  motion,
-                  assetCache: assetCacheRef.current,
-                });
+          let shotCanvas = frame0Shot;
+          if (i > 0) {
+            await iframeWin.__devntomExportBridge?.stepTo(tSec * 1000);
+            shotCanvas = await capturer.capture();
+          }
 
-          drawCroppedFrame(
-            ctx,
-            img,
-            sourceSize.width,
-            sourceSize.height,
-            width,
-            height,
-            crop,
-            fitMode,
-            bgColor
-          );
+          drawCroppedCanvas(ctx, shotCanvas, srcW, srcH, outW, outH, crop, fitMode, bgColor);
 
           const frame = new VideoFrame(renderCanvas, {
             timestamp: i * frameDurationUs,
@@ -1401,20 +1152,20 @@ export default function HtmlToVideoClient() {
             sizeBytes: blob.size,
             ext: "mp4",
             mimeLabel: wcConfig.label,
-            width,
-            height,
+            width: outW,
+            height: outH,
             durationSec: duration,
-            fileName: `${baseSlug}-${width}x${height}.mp4`,
+            fileName: `${baseSlug}-${outW}x${outH}.mp4`,
           };
         });
         setExportStatus("done");
         return;
       }
 
-      // Path B: Fallback via MediaRecorder when WebCodecs isn't supported or WebM requested
+      // MediaRecorder fallback
       if (typeof MediaRecorder === "undefined") {
         throw new Error(
-          "Neither WebCodecs VideoEncoder nor MediaRecorder is available in this browser."
+          "Your browser does not support WebCodecs or MediaRecorder video encoding."
         );
       }
 
@@ -1434,7 +1185,7 @@ export default function HtmlToVideoClient() {
         recorder.onstop = () => {
           resolve(new Blob(chunks, { type: chosen.mime || `video/${chosen.ext}` }));
         };
-        recorder.onerror = () => reject(new Error("Video encoding error during capture."));
+        recorder.onerror = () => reject(new Error("MediaRecorder video capture error."));
       });
 
       recorder.start(Math.max(100, Math.round(frameIntervalMs)));
@@ -1449,35 +1200,12 @@ export default function HtmlToVideoClient() {
         const tSec = totalFrames > 1 ? (i / (totalFrames - 1)) * duration : 0;
         if (i % 3 === 0 || i === totalFrames - 1) setCurrentTime(tSec);
 
-        const { img } =
-          i === 0
-            ? { img: frame0Img }
-            : await renderFrameImageWithFallback({
-                html,
-                css,
-                bodyClass,
-                bodyStyle,
-                width: sourceSize.width,
-                height: sourceSize.height,
-                bgColor,
-                paddingPx,
-                timeSec: tSec,
-                durationSec: duration,
-                motion,
-                assetCache: assetCacheRef.current,
-              });
-
-        drawCroppedFrame(
-          ctx,
-          img,
-          sourceSize.width,
-          sourceSize.height,
-          width,
-          height,
-          crop,
-          fitMode,
-          bgColor
-        );
+        let shotCanvas = frame0Shot;
+        if (i > 0) {
+          await iframeWin.__devntomExportBridge?.stepTo(tSec * 1000);
+          shotCanvas = await capturer.capture();
+        }
+        drawCroppedCanvas(ctx, shotCanvas, srcW, srcH, outW, outH, crop, fitMode, bgColor);
 
         setProgressPct(Math.round(((i + 1) / totalFrames) * 100));
         await new Promise((r) => setTimeout(r, frameIntervalMs));
@@ -1493,10 +1221,10 @@ export default function HtmlToVideoClient() {
           sizeBytes: blob.size,
           ext: chosen.ext,
           mimeLabel: chosen.label,
-          width,
-          height,
+          width: outW,
+          height: outH,
           durationSec: duration,
-          fileName: `${baseSlug}-${width}x${height}.${chosen.ext}`,
+          fileName: `${baseSlug}-${outW}x${outH}.${chosen.ext}`,
         };
       });
       setExportStatus("done");
@@ -1504,9 +1232,18 @@ export default function HtmlToVideoClient() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "MP4 conversion failed. Check your HTML syntax or remove blocked assets."
+          : "Conversion failed. Check HTML/CSS/JS syntax or try a shorter duration."
       );
       setExportStatus("error");
+    } finally {
+      try {
+        capturer?.dispose();
+      } catch {
+        // ignore
+      }
+      if (exportIframe && exportIframe.parentNode) {
+        exportIframe.parentNode.removeChild(exportIframe);
+      }
     }
   }, [
     bgColor,
@@ -1519,7 +1256,9 @@ export default function HtmlToVideoClient() {
     exportFormat,
     fitMode,
     fps,
+    headTags,
     html,
+    js,
     motion,
     outputSize.height,
     outputSize.width,
@@ -1534,13 +1273,48 @@ export default function HtmlToVideoClient() {
     cancelRenderRef.current = true;
   };
 
+  // Compute pixel-exact CSS transform aligning source iframe (srcW x srcH) inside Preview Box (previewBoxSize)
+  const previewTransformStyle = useMemo(() => {
+    const boxW = Math.max(100, previewBoxSize.w);
+    const boxH = Math.max(100, previewBoxSize.h);
+    const srcW = sourceSize.width;
+    const srcH = sourceSize.height;
+
+    const sx = (crop.x / 100) * srcW;
+    const sy = (crop.y / 100) * srcH;
+    const sw = Math.max(2, (crop.w / 100) * srcW);
+    const sh = Math.max(2, (crop.h / 100) * srcH);
+
+    const scale =
+      fitMode === "contain"
+        ? Math.min(boxW / sw, boxH / sh)
+        : Math.max(boxW / sw, boxH / sh);
+    const dw = sw * scale;
+    const dh = sh * scale;
+    const dx = (boxW - dw) / 2;
+    const dy = (boxH - dh) / 2;
+
+    return {
+      width: `${srcW}px`,
+      height: `${srcH}px`,
+      transformOrigin: "top left",
+      transform: `translate(${(dx - sx * scale).toFixed(2)}px, ${(dy - sy * scale).toFixed(2)}px) scale(${scale.toFixed(6)})`,
+    };
+  }, [crop, fitMode, previewBoxSize.h, previewBoxSize.w, sourceSize.height, sourceSize.width]);
+
+  const cropMirrorScale = useMemo(() => {
+    return Math.min(
+      cropBoxSize.w / Math.max(1, sourceSize.width),
+      cropBoxSize.h / Math.max(1, sourceSize.height)
+    );
+  }, [cropBoxSize.h, cropBoxSize.w, sourceSize.height, sourceSize.width]);
+
   const cropPixelReadout = useMemo(() => {
-    const pxW = Math.round((crop.w / 100) * sourceSize.width);
-    const pxH = Math.round((crop.h / 100) * sourceSize.height);
-    const pxX = Math.round((crop.x / 100) * sourceSize.width);
-    const pxY = Math.round((crop.y / 100) * sourceSize.height);
-    return { pxW, pxH, pxX, pxY };
-  }, [crop, sourceSize.height, sourceSize.width]);
+    return {
+      pxW: Math.round((crop.w / 100) * sourceSize.width),
+      pxH: Math.round((crop.h / 100) * sourceSize.height),
+    };
+  }, [crop.h, crop.w, sourceSize.height, sourceSize.width]);
 
   const codeEditorSection = (
     <div
@@ -1551,32 +1325,31 @@ export default function HtmlToVideoClient() {
       onDragLeave={() => setIsDragOver(false)}
       onDrop={handleFileDrop}
       className={`rounded-xl border p-3.5 transition ${
-        isDragOver
-          ? "border-sky-400 bg-sky-500/10"
-          : "border-white/10 bg-[#050912]"
+        isDragOver ? "border-sky-400 bg-sky-500/10" : "border-white/10 bg-[#050912]"
       }`}
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] p-1">
-          <button
-            type="button"
-            onClick={() => setEditorTab("html")}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition ${
-              editorTab === "html" ? "bg-[#007BFF] text-white" : "text-slate-300 hover:text-white"
-            }`}
-          >
-            <Code2 size={13} aria-hidden="true" />
-            HTML
-          </button>
-          <button
-            type="button"
-            onClick={() => setEditorTab("css")}
-            className={`inline-flex min-h-[36px] items-center whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition ${
-              editorTab === "css" ? "bg-[#007BFF] text-white" : "text-slate-300 hover:text-white"
-            }`}
-          >
-            CSS
-          </button>
+          {(
+            [
+              ["html", "HTML"],
+              ["css", "CSS"],
+              ["js", "JS"],
+              ["head", "Head / CDN"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setCodeTab(id)}
+              className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap shrink-0 rounded-md px-2.5 text-xs font-semibold transition ${
+                codeTab === id ? "bg-[#007BFF] text-white" : "text-slate-300 hover:text-white"
+              }`}
+            >
+              {id === "html" && <Code2 size={12} aria-hidden="true" />}
+              {label}
+            </button>
+          ))}
         </div>
 
         <button
@@ -1585,7 +1358,7 @@ export default function HtmlToVideoClient() {
           className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:border-sky-400 hover:text-white"
         >
           <Upload size={13} aria-hidden="true" />
-          Drop / Upload .html
+          Upload .html
         </button>
       </div>
 
@@ -1605,7 +1378,7 @@ export default function HtmlToVideoClient() {
         </div>
       )}
 
-      {editorTab === "html" ? (
+      {codeTab === "html" && (
         <textarea
           aria-label="HTML markup editor"
           value={html}
@@ -1613,9 +1386,11 @@ export default function HtmlToVideoClient() {
           rows={11}
           spellCheck={false}
           className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-sky-100 outline-none focus:border-sky-400"
-          placeholder="<div>Paste HTML markup or upload an .html file...</div>"
+          placeholder="<div>Paste HTML markup or drop a complete .html file...</div>"
         />
-      ) : (
+      )}
+
+      {codeTab === "css" && (
         <textarea
           aria-label="CSS stylesheet editor"
           value={css}
@@ -1627,8 +1402,32 @@ export default function HtmlToVideoClient() {
         />
       )}
 
+      {codeTab === "js" && (
+        <textarea
+          aria-label="JavaScript animation editor"
+          value={js}
+          onChange={(e) => setJs(e.target.value)}
+          rows={11}
+          spellCheck={false}
+          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-amber-100 outline-none focus:border-sky-400"
+          placeholder="// JavaScript requestAnimationFrame, Canvas 2D/WebGL, GSAP, counters..."
+        />
+      )}
+
+      {codeTab === "head" && (
+        <textarea
+          aria-label="Head links and CDN scripts"
+          value={headTags}
+          onChange={(e) => setHeadTags(e.target.value)}
+          rows={11}
+          spellCheck={false}
+          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-slate-200 outline-none focus:border-sky-400"
+          placeholder='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?..." />'
+        />
+      )}
+
       <p className="mt-2 font-mono text-[11px] text-slate-400">
-        Supports full .html files, @keyframes, and --progress (0 to 1)
+        Supports HTML + CSS + inline JS, Canvas, SVG, Tailwind CDN, fonts &amp; @keyframes
       </p>
     </div>
   );
@@ -1645,7 +1444,6 @@ export default function HtmlToVideoClient() {
         </span>
       </div>
 
-      {/* Custom Output Resolution Inputs when Custom Crop is active */}
       {formatId === "custom" && (
         <div className="mt-3.5 grid grid-cols-2 gap-3 border-b border-white/10 pb-3.5">
           <label className="block text-xs text-slate-300">
@@ -1675,7 +1473,6 @@ export default function HtmlToVideoClient() {
         </div>
       )}
 
-      {/* HTML Layout Viewport & Fit Mode */}
       <div className="mt-3.5 grid gap-3 sm:grid-cols-2">
         <label className="block text-xs text-slate-300">
           HTML Layout Viewport
@@ -1704,10 +1501,9 @@ export default function HtmlToVideoClient() {
         </label>
       </div>
 
-      {/* Interactive Crop Box */}
       <div className="mt-4">
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-slate-300">
-          <span>Drag handles to crop HTML viewport</span>
+          <span>Drag corners to crop HTML page</span>
           <button
             type="button"
             onClick={() => setLockCropAspect((v) => !v)}
@@ -1731,18 +1527,25 @@ export default function HtmlToVideoClient() {
               maxHeight: "230px",
               maxWidth: sourceSize.height > sourceSize.width ? "160px" : "100%",
               touchAction: "none",
+              backgroundColor: bgColor,
             }}
           >
-            <canvas
-              ref={cropSourceCanvasRef}
-              aria-label="Source HTML crop area"
-              className="block h-full w-full object-fill"
+            <iframe
+              key={`crop-${previewNonce}`}
+              title="HTML crop area preview"
+              sandbox="allow-scripts allow-same-origin"
+              srcDoc={previewSrcDoc}
+              className="pointer-events-none block border-0"
+              style={{
+                width: `${sourceSize.width}px`,
+                height: `${sourceSize.height}px`,
+                transformOrigin: "top left",
+                transform: `scale(${cropMirrorScale.toFixed(6)})`,
+              }}
             />
 
-            {/* Dimmed outside mask */}
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-black/45" />
 
-            {/* Interactive Crop Selection Box */}
             <div
               role="presentation"
               onPointerDown={(e) => startCropDrag(e, "move")}
@@ -1755,13 +1558,11 @@ export default function HtmlToVideoClient() {
                 touchAction: "none",
               }}
             >
-              {/* Rule of thirds hairlines */}
               <div className="pointer-events-none absolute inset-x-0 top-1/3 h-px bg-white/25" />
               <div className="pointer-events-none absolute inset-x-0 top-2/3 h-px bg-white/25" />
               <div className="pointer-events-none absolute inset-y-0 left-1/3 w-px bg-white/25" />
               <div className="pointer-events-none absolute inset-y-0 left-2/3 w-px bg-white/25" />
 
-              {/* 44x44px touch corner handles */}
               {(["nw", "ne", "sw", "se"] as const).map((corner) => {
                 const posCls =
                   corner === "nw"
@@ -1788,7 +1589,6 @@ export default function HtmlToVideoClient() {
           </div>
         </div>
 
-        {/* Numeric Crop Sliders */}
         <div className="mt-3.5 grid grid-cols-2 gap-3">
           <label className="block text-[11px] text-slate-300">
             <span className="flex justify-between">
@@ -1939,7 +1739,7 @@ export default function HtmlToVideoClient() {
             >
               <option value={24}>24 fps (Cinematic)</option>
               <option value={30}>30 fps (Standard)</option>
-              <option value={60}>60 fps (Ultra Smooth)</option>
+              <option value={60}>60 fps (Smooth)</option>
             </select>
           </label>
         )}
@@ -1954,7 +1754,7 @@ export default function HtmlToVideoClient() {
             >
               <option value={24}>24 fps (Cinematic)</option>
               <option value={30}>30 fps (Standard)</option>
-              <option value={60}>60 fps (Ultra Smooth)</option>
+              <option value={60}>60 fps (Smooth)</option>
             </select>
           </label>
         )}
@@ -1979,7 +1779,7 @@ export default function HtmlToVideoClient() {
             onChange={(e) => setMotion(e.target.value as MotionStyle)}
             className={controlInputCls}
           >
-            <option value="none">CSS Keyframes Only</option>
+            <option value="none">Native HTML / CSS / JS Only</option>
             <option value="fade">Fade In &amp; Out</option>
             <option value="zoom-in">Slow Zoom In</option>
             <option value="slide-up">Slide-Up Reveal</option>
@@ -2089,11 +1889,16 @@ export default function HtmlToVideoClient() {
         </div>
       </div>
 
-      {/* Format Switcher: 3 Main Sizes (Reels, Landscape, Square) + Custom Crop */}
+      {/* Format Switcher: 3 Main Sizes + Custom Crop */}
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
           { id: "reels" as const, title: "Reels", dims: "9:16 · 1080×1920", Icon: Smartphone },
-          { id: "landscape" as const, title: "Landscape", dims: landscapeQuality === "720p" ? "16:9 · 1280×720" : "16:9 · 1920×1080", Icon: Monitor },
+          {
+            id: "landscape" as const,
+            title: "Landscape",
+            dims: landscapeQuality === "720p" ? "16:9 · 1280×720" : "16:9 · 1920×1080",
+            Icon: Monitor,
+          },
           { id: "square" as const, title: "Square", dims: "1:1 · 1080×1080", Icon: Square },
           { id: "custom" as const, title: "Custom Crop", dims: `${evenPx(customW)}×${evenPx(customH)}`, Icon: Crop },
         ].map(({ id, title, dims, Icon }) => {
@@ -2129,7 +1934,7 @@ export default function HtmlToVideoClient() {
       <div className="mt-4 grid grid-cols-4 gap-1 rounded-xl border border-white/10 bg-[#050912] p-1 lg:hidden">
         {[
           { id: "preview" as const, label: "Preview", Icon: Play },
-          { id: "code" as const, label: "HTML", Icon: Code2 },
+          { id: "code" as const, label: "Code", Icon: Code2 },
           { id: "crop" as const, label: "Crop", Icon: Crop },
           { id: "settings" as const, label: "Settings", Icon: SlidersHorizontal },
         ].map(({ id, label, Icon }) => {
@@ -2152,16 +1957,15 @@ export default function HtmlToVideoClient() {
 
       {/* Main Responsive Workbench */}
       <div className="mt-4 grid gap-5 lg:grid-cols-12">
-        {/* LEFT COLUMN (Desktop tabbed panel, Mobile displays selected tab when not Preview) */}
+        {/* LEFT: Code (HTML/CSS/JS/Head), Custom Cropper, Settings */}
         <div
           className={`flex flex-col gap-4 lg:col-span-5 ${
             mobileTab === "preview" ? "hidden lg:flex" : "flex"
           }`}
         >
-          {/* Desktop Panel Tabs */}
           <div className="hidden grid-cols-3 gap-1 rounded-xl border border-white/10 bg-[#050912] p-1 lg:grid">
             {[
-              { id: "code" as const, label: "HTML & CSS", Icon: Code2 },
+              { id: "code" as const, label: "HTML / CSS / JS", Icon: Code2 },
               { id: "crop" as const, label: "Custom Crop", Icon: Crop },
               { id: "settings" as const, label: "Settings", Icon: Settings2 },
             ].map(({ id, label, Icon }) => (
@@ -2169,7 +1973,7 @@ export default function HtmlToVideoClient() {
                 key={id}
                 type="button"
                 onClick={() => setDesktopSideTab(id)}
-                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-3 text-xs font-semibold transition ${
+                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2 text-xs font-semibold transition ${
                   desktopSideTab === id
                     ? "bg-[#007BFF] text-white"
                     : "text-slate-300 hover:text-white"
@@ -2181,7 +1985,6 @@ export default function HtmlToVideoClient() {
             ))}
           </div>
 
-          {/* Mobile shows matching tab; Desktop shows matching desktopSideTab */}
           <div className={`${mobileTab === "code" ? "block" : "hidden"} ${desktopSideTab === "code" ? "lg:block" : "lg:hidden"}`}>
             {codeEditorSection}
           </div>
@@ -2193,13 +1996,12 @@ export default function HtmlToVideoClient() {
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Live Preview Stage, Timeline Scrubber, Convert Action & MP4 Output */}
+        {/* RIGHT: Live Browser Sandbox Preview + Scrubber */}
         <div
           className={`flex flex-col gap-4 lg:col-span-7 ${
             mobileTab === "preview" ? "flex" : "hidden lg:flex"
           }`}
         >
-          {/* Preview Header */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
               <span className="font-semibold text-white">{outputSize.label}</span>
@@ -2218,6 +2020,14 @@ export default function HtmlToVideoClient() {
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={restartPreview}
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-slate-300 transition hover:border-sky-400 hover:text-white"
+              >
+                <RotateCcw size={13} aria-hidden="true" />
+                Replay
+              </button>
               <button
                 type="button"
                 onClick={() => setShowSafeGrid((v) => !v)}
@@ -2241,11 +2051,12 @@ export default function HtmlToVideoClient() {
             </div>
           </div>
 
-          {/* Live Stage Viewport */}
           <div className="relative flex min-h-[280px] items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[#04070E] p-3 sm:min-h-[360px] sm:p-5">
             <div
+              ref={previewStageRef}
               className="relative w-full overflow-hidden rounded-lg shadow-2xl"
               style={{
+                backgroundColor: bgColor,
                 aspectRatio: `${outputSize.width} / ${outputSize.height}`,
                 maxHeight: "420px",
                 maxWidth:
@@ -2256,10 +2067,14 @@ export default function HtmlToVideoClient() {
                       : "100%",
               }}
             >
-              <canvas
-                ref={previewCanvasRef}
-                aria-label="Live HTML to MP4 frame preview"
-                className="block h-full w-full object-contain"
+              <iframe
+                key={`preview-${previewNonce}`}
+                ref={previewIframeRef}
+                title="Live HTML, CSS & JS Video Preview"
+                sandbox="allow-scripts allow-same-origin"
+                srcDoc={previewSrcDoc}
+                className="block border-0"
+                style={previewTransformStyle}
               />
               {showSafeGrid && (
                 <div
@@ -2273,13 +2088,12 @@ export default function HtmlToVideoClient() {
             </div>
           </div>
 
-          {/* Timeline Scrubber */}
           <div className="rounded-xl border border-white/10 bg-[#050912] p-3.5 sm:p-4">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 disabled={exportStatus === "rendering"}
-                onClick={() => setIsPlaying((p) => !p)}
+                onClick={togglePlay}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#0B1F3B] transition hover:bg-sky-300 disabled:opacity-50"
                 aria-label={isPlaying ? "Pause timeline preview" : "Play timeline preview"}
               >
@@ -2296,8 +2110,13 @@ export default function HtmlToVideoClient() {
                   value={currentTime}
                   disabled={exportStatus === "rendering"}
                   onChange={(e) => {
+                    const nextT = Number(e.target.value);
                     setIsPlaying(false);
-                    setCurrentTime(Number(e.target.value));
+                    setCurrentTime(nextT);
+                    previewIframeRef.current?.contentWindow?.postMessage(
+                      { type: "__devntom_seek", timeSec: nextT },
+                      "*"
+                    );
                   }}
                   className="h-7 w-full accent-[#007BFF]"
                 />
@@ -2311,14 +2130,15 @@ export default function HtmlToVideoClient() {
         </div>
       </div>
 
-      {/* Shared Thumb-Reachable Convert Action & Video Result Bar */}
+      {/* Bottom Convert Bar */}
       <div className="mt-5 rounded-xl border border-white/10 bg-[#050912] p-4">
         {exportStatus === "rendering" ? (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
             <div className="min-w-0 flex-1">
               <div className="mb-1.5 flex items-center justify-between text-xs">
                 <span className="font-medium text-sky-300">
-                  Encoding {exportFormat.toUpperCase()} locally ({outputSize.width}×{outputSize.height})
+                  Encoding {exportFormat.toUpperCase()} frames ({outputSize.width}×{outputSize.height})
+                  {engineBadge ? ` · ${engineBadge}` : ""}
                 </span>
                 <span className="font-mono tabular-nums text-white">{progressPct}%</span>
               </div>
@@ -2354,12 +2174,6 @@ export default function HtmlToVideoClient() {
           </div>
         )}
 
-        {statusNotice && (
-          <p className="mt-3 rounded-lg border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-            {statusNotice}
-          </p>
-        )}
-
         {exportStatus === "error" && errorMsg && (
           <p role="alert" className="mt-3 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200">
             {errorMsg}
@@ -2367,7 +2181,7 @@ export default function HtmlToVideoClient() {
         )}
       </div>
 
-      {/* Rendered MP4 Output Card */}
+      {/* Rendered Output Card */}
       {videoOutput && exportStatus === "done" && (
         <div className="mt-4 rounded-xl border border-emerald-400/35 bg-[#041825] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
