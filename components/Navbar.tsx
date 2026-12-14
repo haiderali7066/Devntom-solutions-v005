@@ -331,20 +331,20 @@ export default function Navbar() {
         onMouseLeave={leaveMenu}
         className={`${headerFont.className} fixed inset-x-0 top-0 z-[55] border-b text-white transition-[background-color,border-color,box-shadow] duration-200 ${
           scrolled || open || mob
-            ? "border-white/12 bg-[#050E1F]/95 shadow-[0_10px_32px_rgba(2,5,11,0.38)] backdrop-blur-xl"
-            : "border-white/[0.08] bg-[#050E1F]/80 backdrop-blur-md"
+            ? "border-white/15 bg-[#040B18]/96 shadow-[0_12px_32px_rgba(2,5,11,0.45)] backdrop-blur-xl"
+            : "border-white/10 bg-[#040B18]/85 backdrop-blur-md"
         }`}
       >
         <nav
           aria-label="Main navigation"
-          className="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between gap-8 px-4 sm:px-6 lg:h-[72px] lg:px-12"
+          className="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between gap-8 px-4 sm:px-6 lg:h-[68px] lg:px-12"
         >
           {/* Zone 1: Brand Wordmark */}
           <Link
             href="/"
             aria-label="Devntom Solutions home"
             onClick={close}
-            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
+            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-[2px] py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
           >
             <Image
               src="/sign.png"
@@ -376,7 +376,7 @@ export default function Navbar() {
                     }`}
                   >
                     <span
-                      className={`relative py-1 after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:origin-left after:bg-[#38BDF8] after:transition-transform after:duration-200 ${
+                      className={`relative py-1.5 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:origin-left after:bg-[#38BDF8] after:transition-transform after:duration-200 ${
                         expanded ? "after:scale-x-100" : "after:scale-x-0 group-hover:after:scale-x-100"
                       }`}
                     >
@@ -409,7 +409,7 @@ export default function Navbar() {
                     }`}
                   >
                     <span
-                      className={`relative py-1 after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:origin-left after:bg-[#38BDF8] after:transition-transform after:duration-200 ${
+                      className={`relative py-1.5 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:origin-left after:bg-[#38BDF8] after:transition-transform after:duration-200 ${
                         current ? "after:scale-x-100" : "after:scale-x-0 group-hover:after:scale-x-100"
                       }`}
                     >
@@ -425,12 +425,12 @@ export default function Navbar() {
           <div className="flex shrink-0 items-center gap-2.5">
             <Link
               href="/contact#contact-form"
-              className="group hidden min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-[#0B1F3B] transition-colors duration-200 hover:bg-[#007BFF] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050E1F] sm:inline-flex"
+              className="group hidden min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 rounded-[3px] border border-white bg-white px-5 py-2 text-[13px] font-semibold tracking-[-0.01em] text-[#050E1F] transition-colors duration-150 hover:border-[#38BDF8] hover:bg-[#007BFF] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] focus-visible:ring-offset-2 focus-visible:ring-offset-[#040B18] sm:inline-flex"
             >
               Book a call
               <ArrowUpRight
                 size={15}
-                className="transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                className="transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
                 aria-hidden={true}
               />
             </Link>
@@ -441,7 +441,7 @@ export default function Navbar() {
               aria-expanded={mob}
               aria-controls="mobile-menu"
               aria-label={mob ? "Close menu" : "Open menu"}
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] lg:hidden"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[3px] border border-white/20 bg-white/[0.04] text-white transition-colors hover:border-[#38BDF8] hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] lg:hidden"
             >
               {mob ? (
                 <X size={20} aria-hidden={true} />
@@ -457,7 +457,7 @@ export default function Navbar() {
           <div
             id={`mega-${open}`}
             key={open}
-            className="hidden border-t border-white/10 bg-[#050E1F]/98 lg:block"
+            className="hidden border-t border-white/15 bg-[#040B18]/98 lg:block"
             onMouseEnter={() => clearTimeout(timer.current)}
           >
             <div className="mx-auto grid w-full max-w-[1400px] grid-cols-12 gap-8 px-12 py-8">
@@ -471,9 +471,9 @@ export default function Navbar() {
                     <Link
                       href={item.href}
                       onClick={close}
-                      className="group flex gap-3.5 rounded-lg p-3.5 transition-colors hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
+                      className="group flex gap-3.5 rounded-[4px] border border-transparent p-3.5 transition-colors hover:border-white/10 hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
                     >
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0B1F3B] text-[#38BDF8] transition-colors group-hover:border-[#38BDF8]/40 group-hover:bg-[#007BFF]/20">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] border border-white/15 bg-[#0B1F3B] text-[#38BDF8] transition-colors group-hover:border-[#38BDF8]/50 group-hover:bg-[#007BFF]/25">
                         <item.icon
                           size={19}
                           strokeWidth={1.8}
@@ -499,9 +499,9 @@ export default function Navbar() {
               </ul>
 
               <div
-                className="mega-item col-span-4 flex flex-col justify-between rounded-xl border border-[#38BDF8]/25 p-7"
+                className="mega-item col-span-4 flex flex-col justify-between rounded-[4px] border border-[#38BDF8]/30 p-7"
                 style={{
-                  background: "linear-gradient(150deg, #0A2E6E 0%, #0057CC 100%)",
+                  background: "linear-gradient(155deg, #09265C 0%, #0050BD 100%)",
                   animationDelay: "80ms",
                 }}
               >
@@ -520,7 +520,7 @@ export default function Navbar() {
                 <Link
                   href={activeMenu.feature.href}
                   onClick={close}
-                  className="group mt-6 inline-flex min-h-[44px] w-fit items-center gap-2 whitespace-nowrap rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-[#0B1F3B] transition-colors hover:bg-[#050E1F] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="group mt-6 inline-flex min-h-[44px] w-fit items-center gap-2 whitespace-nowrap rounded-[3px] bg-white px-5 py-2.5 text-sm font-semibold text-[#050E1F] transition-colors hover:bg-[#050E1F] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 >
                   {activeMenu.feature.cta}
                   <ArrowRight
@@ -539,7 +539,7 @@ export default function Navbar() {
       <div
         id="mobile-menu"
         data-lenis-prevent
-        className={`${headerFont.className} fixed inset-x-0 bottom-0 top-16 z-[53] overflow-y-auto bg-[#050E1F] px-5 pb-10 pt-4 text-white transition-[opacity,visibility] duration-200 lg:hidden ${
+        className={`${headerFont.className} fixed inset-x-0 bottom-0 top-16 z-[53] overflow-y-auto bg-[#040B18] px-5 pb-10 pt-4 text-white transition-[opacity,visibility] duration-200 lg:hidden ${
           mob ? "visible opacity-100" : "pointer-events-none invisible opacity-0"
         }`}
       >
@@ -575,7 +575,7 @@ export default function Navbar() {
                           href={item.href}
                           onClick={close}
                           tabIndex={sectionOpen ? 0 : -1}
-                          className="flex min-h-[44px] items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-[#CFE2FF] transition-colors hover:bg-white/[0.06] hover:text-white"
+                          className="flex min-h-[44px] items-center gap-3 rounded-[3px] px-2 py-2 text-sm font-medium text-[#CFE2FF] transition-colors hover:bg-white/[0.06] hover:text-white"
                         >
                           <item.icon
                             size={17}
@@ -613,7 +613,7 @@ export default function Navbar() {
         <Link
           href="/contact#contact-form"
           onClick={close}
-          className="mt-6 flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-white px-6 text-sm font-semibold text-[#0B1F3B] transition-colors hover:bg-[#007BFF] hover:text-white"
+          className="mt-6 flex min-h-[48px] items-center justify-center gap-2 rounded-[3px] bg-white px-6 text-sm font-semibold text-[#050E1F] transition-colors hover:bg-[#007BFF] hover:text-white"
         >
           Book a call <ArrowUpRight size={17} aria-hidden={true} />
         </Link>
