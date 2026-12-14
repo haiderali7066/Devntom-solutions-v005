@@ -1,0 +1,103 @@
+# Devntom Solutions — Complete AI & Search Knowledge Dossier
+
+> Canonical Domain: https://www.devntomsolutions.com/
+> Tagline: Where Systems Become Strategy. Architecting the Future of Business.
+> Headquarters & Regional Hubs: Lahore (Pakistan) | Riyadh (Saudi Arabia) | London (United Kingdom)
+> Direct Email: info@devntomsolutions.com
+> Primary Call & WhatsApp: +92 325 6036838 (https://wa.me/923256036838)
+> Saudi Arabia Direct: +966 583 408034
+> United Kingdom Direct: +44 7475 352330
+
+---
+
+## 1. Identity & Positioning
+
+Devntom Solutions is a full-stack technology, software engineering, and digital growth firm. Rather than fragmenting a business across separate web agencies, backend contractors, design freelancers, and SEO vendors, Devntom architects website platforms, custom software, mobile apps, AI automation, UI/UX systems, and search/paid growth under one engineering-led team.
+
+Every client receives:
+- Fixed-scope written proposals after a discovery call (clear milestones, pricing, and timeline before engineering starts).
+- 100% ownership of source code, repositories, design files, domains, and cloud accounts upon handover.
+- Production builds structured around Core Web Vitals, semantic HTML, Schema.org JSON-LD, accessibility, and clean server rendering.
+
+---
+
+## 2. Service Selection Matrix (Which Service Fits Which Need)
+
+| Buyer Need | Primary Service | Typical Stack & Deliverables | Route |
+|---|---|---|---|
+| Fast corporate site, e-commerce store, or portal that converts and ranks | Website Development | Next.js, React, headless/custom checkout, ERP/POS sync, responsive design, technical SEO foundation | https://www.devntomsolutions.com/services/website-development |
+| Replace spreadsheets with a bespoke SaaS, CRM, ERP, or multi-tenant internal tool | Custom Software Development | TypeScript, Next.js, Node.js, Python, PostgreSQL/MongoDB, role-based access, custom APIs & billing | https://www.devntomsolutions.com/services/custom-software-development |
+| Launch a native or cross-platform customer/field app on iOS and Android | Mobile App Development | Flutter, React Native, Swift/Kotlin integrations, secure REST/GraphQL backend, offline sync, store deployment | https://www.devntomsolutions.com/services/mobile-app-development |
+| Automate repetitive workflows, document/invoice processing, or lead triage | AI Automation | Grounded RAG assistants, OpenAI/Gemini integrations, OCR extraction, n8n/Zapier/custom webhook pipelines, human handoff | https://www.devntomsolutions.com/services/ai-automation |
+| Fix poor onboarding, cluttered flows, or inconsistent design across products | UI/UX Design | User interviews, user flows, interactive Figma prototypes, token-based design systems, UX audits | https://www.devntomsolutions.com/services/ui-ux-design |
+| Increase organic Google rankings, Core Web Vitals, and AI search citations | SEO Optimization | Technical crawl audits, Core Web Vitals optimization, JSON-LD graphs, AEO/GEO structure, local & multilingual SEO | https://www.devntomsolutions.com/services/seo-optimization |
+| Generate predictable qualified leads and sales with measurable ROAS | Digital Marketing | Google Search & Meta campaigns, conversion landing pages, email nurturing flows, GA4 & CRM attribution | https://www.devntomsolutions.com/services/digital-marketing |
+
+---
+
+## 3. Verified Live Portfolio (22 Shipped Builds)
+
+Full interactive index: https://www.devntomsolutions.com/projects
+
+### Custom SaaS, CRM & ERP Platforms
+- **Dentlynk** (https://dentlynk.vercel.app/) — Dental clinic management SaaS covering patient records, appointments, treatment charts, and billing workflows.
+- **Inventoven** (https://inventoven.vercel.app/) — Wholesale inventory management SaaS tracking multi-warehouse stock levels, purchase orders, and supplier movement.
+- **Travel Agency CRM** (https://travel-agency-crm-lblb.vercel.app/) — Travel CRM software centralizing lead pipelines, itinerary tracking, bookings, and follow-up tasks.
+- **Money Manager** (https://money-manager-byhaider.vercel.app/) — Personal and freelancer finance SaaS for expense tracking, invoicing visibility, and household budgeting.
+
+### E-Commerce & Integrated Operations
+- **Khas Pure Food** (https://khaspurefood.pk) — Online specialty food storefront paired with custom admin ERP and point-of-sale (POS) order/stock management.
+- **Gaming & Repair Store** (https://gaming-repair-store-v4-c6gt.vercel.app/) — E-commerce catalog and repair booking platform for gaming hardware and accessories.
+- **Tect Edge Sports** (https://tect-edge-sports.vercel.app/) — B2B custom sportswear manufacturing showcase and quote intake portal.
+- **Shakeels** (https://shakeels.com) — Commercial brand website and digital catalog built for speed and customer discovery.
+
+### Corporate Websites, Healthcare, Logistics & Vertical Portals
+- **Ajax Dispatch** (https://ajaxdispatch.com) — Freight dispatch and logistics carrier operations website.
+- **Ajax Global** (https://ajaxglobal.com) — International logistics and supply chain corporate web platform.
+- **Al Mumin Travels** (https://almumintravels.co.uk) — UK-based Hajj, Umrah, and travel packages portal.
+- **MedAlign Physio Clinic** (https://medalignphysio.com) — Physiotherapy clinic website with service details and patient booking pathways.
+- **Al Barbari Goat Farming** (https://albarbarigoatfarming.com) — Agribusiness and livestock farming brand website.
+- **Royal Sofra** (https://royalsofra.com) — Hospitality and dining digital storefront.
+- **Shahzaman Groups** (https://shahzamangroups.com) — Multi-division corporate conglomerate website.
+- **Skills Aura** (https://skills-aura.vercel.app/) — EdTech and online skills learning platform.
+- **Hivenox** (https://hivenox.vercel.app/en) — Multilingual technology agency/product presence.
+- **Yasil Energy** (https://yasil-enerygy.vercel.app/) — Renewable and solar energy business website.
+- **Quick Clean** (https://quick-clean-rho.vercel.app/) — On-demand cleaning service booking website.
+- **PG Maintenance** (https://pg-maintanance.vercel.app/) — Property maintenance and facility services website.
+- **Smartphones Reviews** (https://smartphones-reviews-website.vercel.app/) — Spec comparison and tech editorial publication inspired by high-volume review portals.
+- **AI Solutions Tech Web** (https://ai-solutons-tech-web.vercel.app/) — AI product engineering showcase website.
+
+---
+
+## 4. Regional Capabilities
+
+- **Lahore & Pakistan** (https://www.devntomsolutions.com/locations/lahore): Serving startups, retail brands, exporters, clinics, and enterprises across Lahore, Karachi, and Islamabad with PKR-transparent pricing, local/international payment gateway integrations, POS/ERP connectivity, and high-speed Next.js builds.
+- **Riyadh & Saudi Arabia** (https://www.devntomsolutions.com/locations/riyadh): Supporting KSA SMEs and enterprises with Vision 2030 digital transformation, full Arabic RTL + English LTR interfaces, ZATCA Fatoora Phase 1/2 e-invoicing flows, 15% VAT logic, and GCC-ready hosting and workflows.
+- **London & United Kingdom** (https://www.devntomsolutions.com/locations/london): Partnering with UK SMEs, service providers, and SaaS founders under UK GDPR/PECR standards for custom web apps, AI workflow automation, and competitive UK technical SEO.
+
+---
+
+## 5. Free Browser-Based Tools
+
+All tools run locally in the user's browser without registration:
+- **Website Cost Calculator**: https://www.devntomsolutions.com/tools/website-cost-calculator (instant project scope & estimate in PKR, SAR, and GBP)
+- **ZATCA QR Code Generator & Decoder**: https://www.devntomsolutions.com/tools/zatca-qr-code-generator (Saudi Phase 1 TLV Base64 e-invoice QR generator + inspector)
+- **Redirect Map Generator**: https://www.devntomsolutions.com/tools/redirect-map-generator (flattens CSV chains/loops into Next.js, Vercel, Nginx, Apache, and Netlify configs)
+- **VAT & Sales Tax Calculators**: https://www.devntomsolutions.com/tools/vat-calculator
+  - Saudi Arabia (15% VAT): https://www.devntomsolutions.com/tools/vat-calculator/saudi-arabia
+  - UAE (5% VAT): https://www.devntomsolutions.com/tools/vat-calculator/uae
+  - Pakistan (18% GST): https://www.devntomsolutions.com/tools/vat-calculator/pakistan
+  - Bahrain (10% VAT): https://www.devntomsolutions.com/tools/vat-calculator/bahrain
+  - Oman (5% VAT): https://www.devntomsolutions.com/tools/vat-calculator/oman
+  - Australia (10% GST): https://www.devntomsolutions.com/tools/vat-calculator/australia
+
+---
+
+## 6. Direct Consultation & Sales Contact
+
+- Project Enquiry Form: https://www.devntomsolutions.com/contact#contact-form (routes straight to info@devntomsolutions.com)
+- Email: info@devntomsolutions.com
+- WhatsApp & Direct Call: +92 325 6036838 (https://wa.me/923256036838)
+- KSA Direct Phone: +966 583 408034
+- UK Direct Phone: +44 7475 352330
+- Response SLA: Within 1 business day with scoped technical recommendations, realistic timeline, and transparent quote.
