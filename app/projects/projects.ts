@@ -243,7 +243,7 @@ export const projects: Project[] = [
     summary:
       "Clean personal and freelancer finance application for tracking income, expenses, budgets, and cash flow.",
     tags: ["SaaS", "FinTech", "Finance Tracker"],
-    url: "https://money-manager-byhaider.vercel.app/",
+    url: "https://money-manager-ds.vercel.app/",
     image: u("photo-1554224155-6726b3ff858f"),
   },
 ];

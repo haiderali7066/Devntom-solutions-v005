@@ -43,7 +43,7 @@ Full interactive index: https://www.devntomsolutions.com/projects
 - **Dentlynk** (https://dentlynk.vercel.app/) — Dental clinic management SaaS covering patient records, appointments, treatment charts, and billing workflows.
 - **Inventoven** (https://inventoven.vercel.app/) — Wholesale inventory management SaaS tracking multi-warehouse stock levels, purchase orders, and supplier movement.
 - **Travel Agency CRM** (https://travel-agency-crm-lblb.vercel.app/) — Travel CRM software centralizing lead pipelines, itinerary tracking, bookings, and follow-up tasks.
-- **Money Manager** (https://money-manager-byhaider.vercel.app/) — Personal and freelancer finance SaaS for expense tracking, invoicing visibility, and household budgeting.
+- **Money Manager** (https://money-manager-ds.vercel.app/) — Personal and freelancer finance SaaS for expense tracking, invoicing visibility, and household budgeting.
 
 ### E-Commerce & Integrated Operations
 - **Khas Pure Food** (https://khaspurefood.pk) — Online specialty food storefront paired with custom admin ERP and point-of-sale (POS) order/stock management.
