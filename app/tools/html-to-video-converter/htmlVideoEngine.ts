@@ -223,6 +223,9 @@ export function buildLivePreviewSrcDoc(opts: {
   durationSec: number;
   motion: MotionStyle;
   audioEnabled: boolean;
+  initialPlaying?: boolean;
+  playbackRate?: number;
+  loop?: boolean;
 }): string {
   const safeCss = opts.css.replace(/<\/style>/gi, "");
   const safeJs = escapeScriptClose(opts.js);
@@ -234,6 +237,9 @@ export function buildLivePreviewSrcDoc(opts: {
     opts.motion,
     opts.durationSec
   );
+  const startPlaying = opts.initialPlaying !== false;
+  const startRate = typeof opts.playbackRate === "number" && opts.playbackRate > 0 ? opts.playbackRate : 1;
+  const startLoop = opts.loop !== false;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -253,7 +259,7 @@ export function buildLivePreviewSrcDoc(opts: {
         return origGC.call(this, t, attrs);
       };
 
-      // Audio on/off gate for both Web Audio API (SFX/synths) and HTMLMediaElement (<audio>/<video>/new Audio)
+      // Audio on/off gate for Web Audio API (SFX/synths) and HTMLMediaElement (<audio>/<video>/new Audio)
       window.__devntomAudioEnabled = ${opts.audioEnabled ? "true" : "false"};
       var mediaRegistry = new Set();
       var masterGains = [];
@@ -322,22 +328,69 @@ export function buildLivePreviewSrcDoc(opts: {
         });
       };
 
-      document.addEventListener("DOMContentLoaded", function() {
-        window.__devntomSyncPreviewAudio(window.__devntomAudioEnabled);
-      });
-    })();
-  </script>
-</head>
-<body${opts.bodyClass ? ` class="${escapeAttr(opts.bodyClass)}"` : ""}${opts.bodyStyle ? ` style="${escapeAttr(opts.bodyStyle)}"` : ""}>
-  ${opts.html}
-  <script>
-    (function() {
+      // ---- Controllable Unified Preview Timeline Clock (rAF, timers, performance.now, CSS, media) ----
       var durationSec = ${Math.max(0.5, opts.durationSec)};
-      window.__VIDEO_DURATION__ = durationSec;
-      window.__VIDEO_TIME__ = 0;
-      window.__VIDEO_PROGRESS__ = 0;
-      function syncVars(tSec) {
+      var durationMs = durationSec * 1000;
+      var baseEpoch = Date.now();
+      var previewMs = 0;
+      var isPlaying = ${startPlaying ? "true" : "false"};
+      var playbackRate = ${startRate};
+      var loopEnabled = ${startLoop ? "true" : "false"};
+
+      var nativePerfNow = window.performance.now.bind(window.performance);
+      var nativeSetTimeout = window.setTimeout.bind(window);
+      var nativeClearTimeout = window.clearTimeout.bind(window);
+      var nativeSetInterval = window.setInterval.bind(window);
+      var nativeClearInterval = window.clearInterval.bind(window);
+      var nativeRAF = window.requestAnimationFrame.bind(window);
+      var nativeCAF = window.cancelAnimationFrame.bind(window);
+
+      var nextRafId = 1;
+      var nextTimerId = 1;
+      var rafQueue = [];
+      var timers = [];
+      var lastHostTick = nativePerfNow();
+      var lastNotifyTick = 0;
+
+      window.performance.now = function() {
+        return previewMs;
+      };
+      Date.now = function() {
+        return baseEpoch + previewMs;
+      };
+      window.requestAnimationFrame = function(cb) {
+        var id = nextRafId++;
+        rafQueue.push({ id: id, cb: cb });
+        return id;
+      };
+      window.cancelAnimationFrame = function(id) {
+        rafQueue = rafQueue.filter(function(item) { return item.id !== id; });
+      };
+      window.setTimeout = function(fn, delay) {
+        var args = Array.prototype.slice.call(arguments, 2);
+        var id = nextTimerId++;
+        var ms = Math.max(0, Number(delay) || 0);
+        timers.push({ id: id, fn: fn, args: args, due: previewMs + ms, interval: null });
+        return id;
+      };
+      window.clearTimeout = function(id) {
+        timers = timers.filter(function(t) { return t.id !== id; });
+      };
+      window.setInterval = function(fn, delay) {
+        var args = Array.prototype.slice.call(arguments, 2);
+        var id = nextTimerId++;
+        var ms = Math.max(4, Number(delay) || 16);
+        timers.push({ id: id, fn: fn, args: args, due: previewMs + ms, interval: ms });
+        return id;
+      };
+      window.clearInterval = function(id) {
+        timers = timers.filter(function(t) { return t.id !== id; });
+      };
+
+      function syncDomAndVars(ms, syncAnimations, playState) {
+        var tSec = ms / 1000;
         var p = durationSec > 0 ? Math.max(0, Math.min(1, tSec / durationSec)) : 0;
+        window.__VIDEO_DURATION__ = durationSec;
         window.__VIDEO_TIME__ = tSec;
         window.__VIDEO_PROGRESS__ = p;
         if (document.documentElement) {
@@ -348,59 +401,197 @@ export function buildLivePreviewSrcDoc(opts: {
           document.body.style.setProperty("--progress", p.toFixed(4));
           document.body.style.setProperty("--time", tSec.toFixed(3) + "s");
         }
-      }
-      syncVars(0);
-
-      window.__devntomPreviewControl = {
-        seek: function(tSec) {
-          syncVars(tSec);
-          var ms = tSec * 1000;
+        if (syncAnimations) {
           try {
             document.getAnimations({ subtree: true }).forEach(function(a) {
-              a.pause();
-              a.currentTime = ms;
-            });
-          } catch (e) {}
-          document.querySelectorAll("video, audio").forEach(function(v) {
-            try {
-              v.pause();
-              if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration, tSec);
-            } catch (e) {}
-          });
-          try {
-            window.dispatchEvent(new CustomEvent("devntom:seek", { detail: { timeSec: tSec, progress: window.__VIDEO_PROGRESS__ } }));
-          } catch (e) {}
-        },
-        play: function(fromSec) {
-          syncVars(fromSec || 0);
-          try {
-            document.getAnimations({ subtree: true }).forEach(function(a) {
-              if (typeof fromSec === "number") a.currentTime = fromSec * 1000;
-              a.play();
+              try {
+                a.playbackRate = playbackRate;
+                a.currentTime = ms;
+                if (playState) a.play();
+                else a.pause();
+              } catch (e) {}
             });
           } catch (e) {}
           document.querySelectorAll("video, audio").forEach(function(v) {
             try {
               v.muted = !window.__devntomAudioEnabled;
-              v.play();
+              v.playbackRate = playbackRate;
+              if (Number.isFinite(v.duration) && v.duration > 0) {
+                v.currentTime = Math.min(v.duration, tSec % Math.max(0.01, v.duration));
+              } else {
+                v.currentTime = tSec;
+              }
+              if (playState) v.play().catch(function() {});
+              else v.pause();
             } catch (e) {}
           });
+        }
+      }
+
+      function runTickSlice(targetMs, flushDueTimers) {
+        previewMs = targetMs;
+        if (flushDueTimers) {
+          var safety = 0;
+          while (safety++ < 150) {
+            timers.sort(function(a, b) { return a.due - b.due; });
+            var next = timers[0];
+            if (!next || next.due > previewMs) break;
+            timers.shift();
+            if (next.interval !== null) {
+              timers.push({
+                id: next.id,
+                fn: next.fn,
+                args: next.args,
+                due: next.due + next.interval,
+                interval: next.interval
+              });
+            }
+            try {
+              if (typeof next.fn === "function") next.fn.apply(window, next.args);
+            } catch (err) {
+              console.error(err);
+            }
+          }
+        }
+        var batch = rafQueue.slice();
+        rafQueue = [];
+        for (var i = 0; i < batch.length; i++) {
+          try {
+            batch[i].cb(previewMs);
+          } catch (err) {
+            console.error(err);
+          }
+        }
+      }
+
+      function notifyParent(force) {
+        var nowHost = nativePerfNow();
+        if (!force && nowHost - lastNotifyTick < 32) return;
+        lastNotifyTick = nowHost;
+        try {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage(
+              { type: "__devntom_preview_state", timeSec: previewMs / 1000, isPlaying: isPlaying },
+              "*"
+            );
+          }
+        } catch (e) {}
+      }
+
+      function driverTick(nowHost) {
+        var dt = Math.min(100, Math.max(0, nowHost - lastHostTick));
+        lastHostTick = nowHost;
+
+        if (isPlaying) {
+          var nextMs = previewMs + dt * playbackRate;
+          if (nextMs >= durationMs) {
+            if (loopEnabled) {
+              nextMs = nextMs % durationMs;
+              runTickSlice(nextMs, false);
+              syncDomAndVars(nextMs, true, true);
+              notifyParent(true);
+            } else {
+              nextMs = durationMs;
+              isPlaying = false;
+              runTickSlice(nextMs, true);
+              syncDomAndVars(nextMs, true, false);
+              notifyParent(true);
+            }
+          } else {
+            runTickSlice(nextMs, true);
+            syncDomAndVars(nextMs, false, true);
+            notifyParent(false);
+          }
+        }
+        nativeRAF(driverTick);
+      }
+
+      syncDomAndVars(0, false, isPlaying);
+      nativeRAF(driverTick);
+
+      window.__devntomPreviewControl = {
+        seek: function(tSec, shouldPlay) {
+          var targetMs = Math.max(0, Math.min(durationMs, (Number(tSec) || 0) * 1000));
+          var nextPlay = typeof shouldPlay === "boolean" ? shouldPlay : isPlaying;
+          isPlaying = nextPlay;
+          lastHostTick = nativePerfNow();
+
+          if (targetMs > previewMs) {
+            var step = 16.6667;
+            var guard = 0;
+            while (previewMs + step < targetMs && guard++ < 600) {
+              runTickSlice(previewMs + step, true);
+            }
+          }
+          runTickSlice(targetMs, targetMs >= previewMs);
+          syncDomAndVars(targetMs, true, isPlaying);
+          try {
+            window.dispatchEvent(new CustomEvent("devntom:seek", { detail: { timeSec: targetMs / 1000, progress: window.__VIDEO_PROGRESS__ } }));
+          } catch (e) {}
+          notifyParent(true);
         },
-        setProgressVars: syncVars,
+        play: function(fromSec) {
+          var startMs = typeof fromSec === "number"
+            ? Math.max(0, Math.min(durationMs, fromSec * 1000))
+            : previewMs;
+          if (startMs >= durationMs - 20) startMs = 0;
+          isPlaying = true;
+          lastHostTick = nativePerfNow();
+          activeContexts.forEach(function(ctx) {
+            try { if (ctx.state === "suspended") ctx.resume(); } catch (e) {}
+          });
+          runTickSlice(startMs, startMs >= previewMs);
+          syncDomAndVars(startMs, true, true);
+          notifyParent(true);
+        },
+        pause: function() {
+          isPlaying = false;
+          lastHostTick = nativePerfNow();
+          syncDomAndVars(previewMs, true, false);
+          notifyParent(true);
+        },
+        setConfig: function(cfg) {
+          if (cfg && typeof cfg.playbackRate === "number" && cfg.playbackRate > 0) {
+            playbackRate = cfg.playbackRate;
+            syncDomAndVars(previewMs, true, isPlaying);
+          }
+          if (cfg && typeof cfg.loop === "boolean") {
+            loopEnabled = cfg.loop;
+          }
+          if (cfg && typeof cfg.durationSec === "number" && cfg.durationSec >= 0.5) {
+            durationSec = cfg.durationSec;
+            durationMs = durationSec * 1000;
+            if (previewMs > durationMs) previewMs = durationMs;
+            syncDomAndVars(previewMs, false, isPlaying);
+          }
+        },
+        setProgressVars: function(tSec) {
+          syncDomAndVars((Number(tSec) || 0) * 1000, false, isPlaying);
+        },
         setAudioEnabled: function(enabled) {
           if (window.__devntomSyncPreviewAudio) window.__devntomSyncPreviewAudio(enabled);
         }
       };
 
+      document.addEventListener("DOMContentLoaded", function() {
+        window.__devntomSyncPreviewAudio(window.__devntomAudioEnabled);
+        syncDomAndVars(previewMs, true, isPlaying);
+      });
+
       window.addEventListener("message", function(ev) {
         if (!ev.data || typeof ev.data !== "object") return;
-        if (ev.data.type === "__devntom_seek") window.__devntomPreviewControl.seek(Number(ev.data.timeSec) || 0);
+        if (ev.data.type === "__devntom_seek") window.__devntomPreviewControl.seek(ev.data.timeSec, ev.data.shouldPlay);
         if (ev.data.type === "__devntom_play") window.__devntomPreviewControl.play(ev.data.fromSec);
-        if (ev.data.type === "__devntom_vars") window.__devntomPreviewControl.setProgressVars(Number(ev.data.timeSec) || 0);
+        if (ev.data.type === "__devntom_pause") window.__devntomPreviewControl.pause();
+        if (ev.data.type === "__devntom_config") window.__devntomPreviewControl.setConfig(ev.data);
+        if (ev.data.type === "__devntom_vars") window.__devntomPreviewControl.setProgressVars(ev.data.timeSec);
         if (ev.data.type === "__devntom_audio") window.__devntomPreviewControl.setAudioEnabled(!!ev.data.enabled);
       });
     })();
   </script>
+</head>
+<body${opts.bodyClass ? ` class="${escapeAttr(opts.bodyClass)}"` : ""}${opts.bodyStyle ? ` style="${escapeAttr(opts.bodyStyle)}"` : ""}>
+  ${opts.html}
   ${safeJs ? `<script>\ntry {\n${safeJs}\n} catch (err) { console.error("HTML studio script error:", err); }\n</script>` : ""}
 </body>
 </html>`;

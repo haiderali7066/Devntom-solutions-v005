@@ -12,6 +12,8 @@ import {
 } from "react";
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   Crop,
   Download,
@@ -24,7 +26,9 @@ import {
   Monitor,
   Pause,
   Play,
+  Repeat,
   RotateCcw,
+  SkipBack,
   SlidersHorizontal,
   Smartphone,
   Square,
@@ -232,6 +236,8 @@ export default function HtmlToVideoClient() {
   // Playback & Export State
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [loopPlayback, setLoopPlayback] = useState<boolean>(true);
   const [previewNonce, setPreviewNonce] = useState<number>(0);
   const [exportStatus, setExportStatus] = useState<"idle" | "rendering" | "done" | "error">("idle");
   const [progressPct, setProgressPct] = useState<number>(0);
@@ -564,29 +570,41 @@ export default function HtmlToVideoClient() {
     return () => ro.disconnect();
   }, [mobileTab, desktopSideTab, formatId, sourceMode]);
 
+  // Listen to unified preview clock state from preview iframe
   useEffect(() => {
-    if (!isPlaying) return;
-    let rafId = 0;
-    let lastTs = performance.now();
-
-    const tick = (now: number) => {
-      const dt = (now - lastTs) / 1000;
-      lastTs = now;
-      setCurrentTime((prev) => {
-        const next = prev + dt;
-        const wrapped = next >= duration ? 0 : next;
-        previewIframeRef.current?.contentWindow?.postMessage(
-          { type: "__devntom_vars", timeSec: wrapped },
-          "*"
-        );
-        return wrapped;
-      });
-      rafId = requestAnimationFrame(tick);
+    const onMessage = (ev: MessageEvent) => {
+      if (!ev.data || typeof ev.data !== "object") return;
+      if (
+        previewIframeRef.current?.contentWindow &&
+        ev.source !== previewIframeRef.current.contentWindow
+      ) {
+        return;
+      }
+      if (ev.data.type === "__devntom_preview_state") {
+        if (typeof ev.data.timeSec === "number") {
+          setCurrentTime(ev.data.timeSec);
+        }
+        if (typeof ev.data.isPlaying === "boolean") {
+          setIsPlaying(ev.data.isPlaying);
+        }
+      }
     };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, duration]);
+  // Push playback rate, loop mode & duration updates live without reloading preview
+  useEffect(() => {
+    previewIframeRef.current?.contentWindow?.postMessage(
+      {
+        type: "__devntom_config",
+        playbackRate,
+        loop: loopPlayback,
+        durationSec: duration,
+      },
+      "*"
+    );
+  }, [duration, loopPlayback, playbackRate]);
 
   useEffect(() => {
     const onPointerMove = (ev: PointerEvent) => {
@@ -781,24 +799,51 @@ export default function HtmlToVideoClient() {
     );
   };
 
-  const togglePlay = () => {
-    const next = !isPlaying;
-    setIsPlaying(next);
-    if (next) {
+  const togglePlay = useCallback(() => {
+    if (exportStatus === "rendering") return;
+    if (isPlaying) {
+      setIsPlaying(false);
       previewIframeRef.current?.contentWindow?.postMessage(
-        { type: "__devntom_play", fromSec: currentTime >= duration - 0.05 ? 0 : currentTime },
+        { type: "__devntom_pause" },
         "*"
       );
-      if (currentTime >= duration - 0.05) {
-        setCurrentTime(0);
-        setPreviewNonce((n) => n + 1);
-      }
     } else {
+      const resumeAt = currentTime >= duration - 0.04 ? 0 : currentTime;
+      setCurrentTime(resumeAt);
+      setIsPlaying(true);
       previewIframeRef.current?.contentWindow?.postMessage(
-        { type: "__devntom_seek", timeSec: currentTime },
+        { type: "__devntom_play", fromSec: resumeAt },
         "*"
       );
     }
+  }, [currentTime, duration, exportStatus, isPlaying]);
+
+  const seekPreview = useCallback(
+    (targetSec: number, shouldPlay?: boolean) => {
+      const clamped = Math.max(0, Math.min(duration, targetSec));
+      const nextPlay = typeof shouldPlay === "boolean" ? shouldPlay : false;
+      setIsPlaying(nextPlay);
+      setCurrentTime(clamped);
+      previewIframeRef.current?.contentWindow?.postMessage(
+        { type: "__devntom_seek", timeSec: clamped, shouldPlay: nextPlay },
+        "*"
+      );
+    },
+    [duration]
+  );
+
+  const stepFrame = useCallback(
+    (deltaFrames: number) => {
+      if (exportStatus === "rendering") return;
+      const frameStepSec = 1 / Math.max(1, fps);
+      seekPreview(currentTime + deltaFrames * frameStepSec, false);
+    },
+    [currentTime, exportStatus, fps, seekPreview]
+  );
+
+  const jumpToStart = () => {
+    if (exportStatus === "rendering") return;
+    seekPreview(0, isPlaying);
   };
 
   const restartPreview = () => {
@@ -806,6 +851,60 @@ export default function HtmlToVideoClient() {
     setIsPlaying(true);
     setPreviewNonce((n) => n + 1);
   };
+
+  const cyclePlaybackRate = () => {
+    const rates = [0.5, 1, 1.5, 2];
+    const idx = rates.indexOf(playbackRate);
+    setPlaybackRate(rates[(idx + 1) % rates.length]);
+  };
+
+  const handlePreviewIframeLoad = () => {
+    const win = previewIframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(
+      {
+        type: "__devntom_config",
+        playbackRate,
+        loop: loopPlayback,
+        durationSec: duration,
+      },
+      "*"
+    );
+    win.postMessage({ type: "__devntom_audio", enabled: audioEnabled }, "*");
+    if (!isPlaying) {
+      win.postMessage(
+        { type: "__devntom_seek", timeSec: currentTime, shouldPlay: false },
+        "*"
+      );
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (ev.code === "Space") {
+        ev.preventDefault();
+        togglePlay();
+      } else if (ev.code === "ArrowLeft") {
+        ev.preventDefault();
+        stepFrame(-1);
+      } else if (ev.code === "ArrowRight") {
+        ev.preventDefault();
+        stepFrame(1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [stepFrame, togglePlay]);
 
   const downloadPoster = async () => {
     const doc = previewIframeRef.current?.contentDocument;
@@ -2161,14 +2260,6 @@ export default function HtmlToVideoClient() {
               </button>
               <button
                 type="button"
-                onClick={restartPreview}
-                className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 text-xs font-medium text-slate-300 transition hover:border-sky-400 hover:text-white sm:min-h-[40px] sm:px-3"
-              >
-                <RotateCcw size={13} aria-hidden="true" />
-                Replay
-              </button>
-              <button
-                type="button"
                 onClick={() => setShowSafeGrid((v) => !v)}
                 className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 text-xs font-medium transition sm:min-h-[40px] sm:px-3 ${
                   showSafeGrid
@@ -2205,6 +2296,7 @@ export default function HtmlToVideoClient() {
               <iframe
                 key={`preview-${previewNonce}`}
                 ref={previewIframeRef}
+                onLoad={handlePreviewIframeLoad}
                 title="Live HTML, CSS, JS & Audio Preview"
                 sandbox="allow-scripts allow-same-origin"
                 srcDoc={previewSrcDoc}
@@ -2223,43 +2315,114 @@ export default function HtmlToVideoClient() {
             </div>
           </div>
 
+          {/* Controllable Player Transport Deck */}
           <div className="rounded-xl border border-white/10 bg-[#050912] p-3 sm:p-4">
             <div className="flex items-center gap-2.5 sm:gap-3">
-              <button
-                type="button"
-                disabled={exportStatus === "rendering"}
-                onClick={togglePlay}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#0B1F3B] transition hover:bg-sky-300 disabled:opacity-50 sm:h-11 sm:w-11"
-                aria-label={isPlaying ? "Pause timeline preview" : "Play timeline preview"}
-              >
-                {isPlaying ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
-              </button>
-
               <div className="min-w-0 flex-1">
                 <input
                   type="range"
                   aria-label="Timeline scrubber"
                   min={0}
                   max={duration}
-                  step={0.04}
-                  value={currentTime}
+                  step={1 / Math.max(1, fps)}
+                  value={Math.min(duration, Math.max(0, currentTime))}
                   disabled={exportStatus === "rendering"}
-                  onChange={(e) => {
-                    const nextT = Number(e.target.value);
-                    setIsPlaying(false);
-                    setCurrentTime(nextT);
-                    previewIframeRef.current?.contentWindow?.postMessage(
-                      { type: "__devntom_seek", timeSec: nextT },
-                      "*"
-                    );
-                  }}
-                  className="h-7 w-full accent-[#007BFF]"
+                  onChange={(e) => seekPreview(Number(e.target.value), false)}
+                  className="h-7 w-full cursor-pointer accent-[#007BFF]"
                 />
               </div>
 
-              <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-200 sm:text-xs">
-                {currentTime.toFixed(1)}s / {duration.toFixed(1)}s
-              </span>
+              <div className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-200 sm:text-xs">
+                <span>
+                  {currentTime.toFixed(2)}s / {duration.toFixed(2)}s
+                </span>
+                <span className="hidden text-slate-500 sm:inline" aria-hidden="true">·</span>
+                <span className="hidden text-slate-400 sm:inline">
+                  F {Math.min(Math.round(duration * fps), Math.round(currentTime * fps))}/{Math.round(duration * fps)}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={exportStatus === "rendering"}
+                  onClick={jumpToStart}
+                  title="Jump to start (0.00s)"
+                  aria-label="Jump to start"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                >
+                  <SkipBack size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  disabled={exportStatus === "rendering"}
+                  onClick={() => stepFrame(-1)}
+                  title="Step back 1 frame (Left Arrow)"
+                  aria-label="Step backward 1 frame"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                >
+                  <ChevronLeft size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  disabled={exportStatus === "rendering"}
+                  onClick={togglePlay}
+                  title={isPlaying ? "Pause preview (Space)" : "Play preview (Space)"}
+                  className="inline-flex h-10 min-w-[92px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-white px-3.5 text-xs font-bold text-[#0B1F3B] transition hover:bg-sky-300 disabled:opacity-50"
+                  aria-label={isPlaying ? "Pause preview" : "Play preview"}
+                >
+                  {isPlaying ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
+                  {isPlaying ? "Pause" : "Play"}
+                </button>
+                <button
+                  type="button"
+                  disabled={exportStatus === "rendering"}
+                  onClick={() => stepFrame(1)}
+                  title="Step forward 1 frame (Right Arrow)"
+                  aria-label="Step forward 1 frame"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                >
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  disabled={exportStatus === "rendering"}
+                  onClick={restartPreview}
+                  title="Restart preview from beginning"
+                  aria-label="Restart preview"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={exportStatus === "rendering"}
+                  onClick={cyclePlaybackRate}
+                  title="Cycle preview playback speed"
+                  className="inline-flex h-10 min-w-[54px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-white/15 bg-white/[0.04] px-2.5 font-mono text-xs font-semibold tabular-nums text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                >
+                  {playbackRate}×
+                </button>
+                <button
+                  type="button"
+                  disabled={exportStatus === "rendering"}
+                  onClick={() => setLoopPlayback((v) => !v)}
+                  title={loopPlayback ? "Loop enabled" : "Stop at end"}
+                  className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-medium transition disabled:opacity-50 ${
+                    loopPlayback
+                      ? "border-sky-400/50 bg-sky-500/15 text-sky-200"
+                      : "border-white/15 bg-white/[0.04] text-slate-300 hover:text-white"
+                  }`}
+                >
+                  <Repeat size={13} aria-hidden="true" />
+                  <span>{loopPlayback ? "Loop On" : "Loop Off"}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
