@@ -18,16 +18,17 @@ import {
   FileCode2,
   Film,
   Grid,
+  HardDrive,
   Image as ImageIcon,
   Lock,
   Monitor,
   Pause,
   Play,
   RotateCcw,
-  Settings2,
   SlidersHorizontal,
   Smartphone,
   Square,
+  Trash2,
   Unlock,
   Upload,
 } from "lucide-react";
@@ -48,10 +49,21 @@ import {
   type FitMode,
   type MotionStyle,
 } from "./htmlVideoEngine";
+import {
+  clearAllDeviceExports,
+  clearWorkspaceDraft,
+  deleteDeviceExport,
+  listDeviceExports,
+  loadWorkspaceDraft,
+  saveExportToDevice,
+  saveWorkspaceDraft,
+  type StoredDeviceVideo,
+} from "./localVideoStore";
 
 type FormatId = "reels" | "landscape" | "square" | "custom";
 type SourceMode = "auto" | "desktop" | "square" | "reels";
-type MobileTab = "preview" | "code" | "crop" | "settings";
+type MobileTab = "preview" | "setup" | "crop" | "code";
+type DesktopSideTab = "setup" | "crop" | "code";
 type CodeTab = "html" | "css" | "js" | "head";
 type CropDragKind = "move" | "nw" | "ne" | "sw" | "se";
 
@@ -65,6 +77,10 @@ type TemplatePreset = {
   css: string;
   js: string;
   headTags: string;
+};
+
+type DeviceVideoView = StoredDeviceVideo & {
+  objectUrl: string;
 };
 
 const TEMPLATES: readonly TemplatePreset[] = [
@@ -464,6 +480,14 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function formatRelativeTime(ts: number): string {
+  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Just now";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
 const controlInputCls =
   "mt-1.5 min-h-[44px] w-full rounded-lg border border-white/15 bg-[#060C18] px-3 py-2 text-xs text-white placeholder-slate-400 outline-none focus:border-sky-400";
 
@@ -472,7 +496,7 @@ export default function HtmlToVideoClient() {
   const [uploadedName, setUploadedName] = useState<string>("");
   const [codeTab, setCodeTab] = useState<CodeTab>("html");
   const [mobileTab, setMobileTab] = useState<MobileTab>("preview");
-  const [desktopSideTab, setDesktopSideTab] = useState<"code" | "crop" | "settings">("code");
+  const [desktopSideTab, setDesktopSideTab] = useState<DesktopSideTab>("setup");
 
   const [html, setHtml] = useState<string>(TEMPLATES[0].html);
   const [css, setCss] = useState<string>(TEMPLATES[0].css);
@@ -504,6 +528,11 @@ export default function HtmlToVideoClient() {
   const [paddingPx, setPaddingPx] = useState<number>(0);
   const [motion, setMotion] = useState<MotionStyle>("none");
 
+  // Local device persistence state
+  const [draftHydrated, setDraftHydrated] = useState<boolean>(false);
+  const [lastSavedText, setLastSavedText] = useState<string>("Saved on this device");
+  const [savedVideos, setSavedVideos] = useState<DeviceVideoView[]>([]);
+
   // Playback & Export State
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
@@ -524,7 +553,6 @@ export default function HtmlToVideoClient() {
   } | null>(null);
   const [posterUrl, setPosterUrl] = useState<string>("");
 
-  // Measured box sizes for crisp proportional scaling of the live preview & cropper iframes
   const [previewBoxSize, setPreviewBoxSize] = useState<{ w: number; h: number }>({ w: 640, h: 360 });
   const [cropBoxSize, setCropBoxSize] = useState<{ w: number; h: number }>({ w: 320, h: 180 });
 
@@ -533,6 +561,7 @@ export default function HtmlToVideoClient() {
   const cropStageRef = useRef<HTMLDivElement | null>(null);
   const cancelRenderRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const savedUrlsRef = useRef<string[]>([]);
 
   const dragStateRef = useRef<{
     kind: CropDragKind;
@@ -569,7 +598,138 @@ export default function HtmlToVideoClient() {
   const isCropActive =
     crop.x > 0.2 || crop.y > 0.2 || crop.w < 99.8 || crop.h < 99.8;
 
-  // Debounced live srcDoc so preview iframe executes real HTML + CSS + JS without thrashing on every keystroke
+  const refreshDeviceLibrary = useCallback(async () => {
+    const rows = await listDeviceExports();
+    for (const u of savedUrlsRef.current) {
+      URL.revokeObjectURL(u);
+    }
+    const nextViews: DeviceVideoView[] = rows.map((row) => {
+      const objectUrl = URL.createObjectURL(row.videoBlob);
+      return { ...row, objectUrl };
+    });
+    savedUrlsRef.current = nextViews.map((v) => v.objectUrl);
+    setSavedVideos(nextViews);
+  }, []);
+
+  // Hydrate saved draft (localStorage) + local rendered library (IndexedDB) asynchronously on client mount
+  useEffect(() => {
+    let active = true;
+    const initLocalDeviceData = async () => {
+      const draft = loadWorkspaceDraft();
+      const rows = await listDeviceExports();
+      if (!active) return;
+
+      if (draft) {
+        setTemplateId(draft.templateId);
+        setUploadedName(draft.uploadedName);
+        setHtml(draft.html);
+        setCss(draft.css);
+        setJs(draft.js);
+        setHeadTags(draft.headTags);
+        setBodyClass(draft.bodyClass);
+        setBodyStyle(draft.bodyStyle);
+        setFormatId(draft.formatId);
+        setLandscapeQuality(draft.landscapeQuality);
+        setCustomW(draft.customW);
+        setCustomH(draft.customH);
+        setSourceMode(draft.sourceMode);
+        setCrop(draft.crop);
+        setLockCropAspect(draft.lockCropAspect);
+        setFitMode(draft.fitMode);
+        setFps(draft.fps);
+        setDuration(draft.duration);
+        setBitrateMbps(draft.bitrateMbps);
+        setExportFormat(draft.exportFormat);
+        setBgColor(draft.bgColor);
+        setPaddingPx(draft.paddingPx);
+        setMotion(draft.motion);
+        setLastSavedText(`Restored local draft · ${formatRelativeTime(draft.savedAt)}`);
+        setPreviewNonce((n) => n + 1);
+      }
+
+      const views: DeviceVideoView[] = rows.map((row) => ({
+        ...row,
+        objectUrl: URL.createObjectURL(row.videoBlob),
+      }));
+      savedUrlsRef.current = views.map((v) => v.objectUrl);
+      setSavedVideos(views);
+      setDraftHydrated(true);
+    };
+
+    void initLocalDeviceData();
+    return () => {
+      active = false;
+      for (const u of savedUrlsRef.current) {
+        URL.revokeObjectURL(u);
+      }
+      savedUrlsRef.current = [];
+    };
+  }, []);
+
+  // Auto-save workspace draft locally whenever inputs change (after initial hydration)
+  useEffect(() => {
+    if (!draftHydrated) return;
+    const id = setTimeout(() => {
+      const ok = saveWorkspaceDraft({
+        version: 1,
+        savedAt: Date.now(),
+        templateId,
+        uploadedName,
+        html,
+        css,
+        js,
+        headTags,
+        bodyClass,
+        bodyStyle,
+        formatId,
+        landscapeQuality,
+        customW,
+        customH,
+        sourceMode,
+        crop,
+        lockCropAspect,
+        fitMode,
+        fps,
+        duration,
+        bitrateMbps,
+        exportFormat,
+        bgColor,
+        paddingPx,
+        motion,
+      });
+      if (ok) {
+        setLastSavedText("Auto-saved on this device");
+      }
+    }, 350);
+    return () => clearTimeout(id);
+  }, [
+    bgColor,
+    bitrateMbps,
+    bodyClass,
+    bodyStyle,
+    crop,
+    css,
+    customH,
+    customW,
+    draftHydrated,
+    duration,
+    exportFormat,
+    fitMode,
+    formatId,
+    fps,
+    headTags,
+    html,
+    js,
+    landscapeQuality,
+    lockCropAspect,
+    motion,
+    paddingPx,
+    sourceMode,
+    templateId,
+    uploadedName,
+  ]);
+
+  // Debounced live srcDoc for preview iframe
   const [debouncedCode, setDebouncedCode] = useState({
     html,
     css,
@@ -635,14 +795,14 @@ export default function HtmlToVideoClient() {
     });
   }, [debouncedCode]);
 
-  // Cleanup video object URL on replace/unmount
   useEffect(() => {
     return () => {
-      if (videoOutput?.url) URL.revokeObjectURL(videoOutput.url);
+      if (videoOutput?.url && !savedUrlsRef.current.includes(videoOutput.url)) {
+        URL.revokeObjectURL(videoOutput.url);
+      }
     };
   }, [videoOutput]);
 
-  // Measure live preview stage & cropper container sizes cleanly
   useEffect(() => {
     const pEl = previewStageRef.current;
     const cEl = cropStageRef.current;
@@ -652,11 +812,8 @@ export default function HtmlToVideoClient() {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
         if (width <= 0 || height <= 0) continue;
-        if (entry.target === pEl) {
-          setPreviewBoxSize({ w: width, h: height });
-        } else if (entry.target === cEl) {
-          setCropBoxSize({ w: width, h: height });
-        }
+        if (entry.target === pEl) setPreviewBoxSize({ w: width, h: height });
+        else if (entry.target === cEl) setCropBoxSize({ w: width, h: height });
       }
     });
 
@@ -665,7 +822,6 @@ export default function HtmlToVideoClient() {
     return () => ro.disconnect();
   }, [mobileTab, desktopSideTab, formatId, sourceMode]);
 
-  // Timeline playback ticker for preview HUD & CSS var updates
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = 0;
@@ -690,7 +846,6 @@ export default function HtmlToVideoClient() {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, duration]);
 
-  // Pointer cropper handlers (mouse + touch)
   useEffect(() => {
     const onPointerMove = (ev: PointerEvent) => {
       const drag = dragStateRef.current;
@@ -700,14 +855,7 @@ export default function HtmlToVideoClient() {
       const sc = drag.startCrop;
 
       if (drag.kind === "move") {
-        setCrop(
-          clampCrop({
-            x: sc.x + dxPct,
-            y: sc.y + dyPct,
-            w: sc.w,
-            h: sc.h,
-          })
-        );
+        setCrop(clampCrop({ x: sc.x + dxPct, y: sc.y + dyPct, w: sc.w, h: sc.h }));
         return;
       }
 
@@ -716,17 +864,13 @@ export default function HtmlToVideoClient() {
       let nextW = sc.w;
       let nextH = sc.h;
 
-      if (drag.kind.includes("e")) {
-        nextW = Math.max(12, Math.min(100 - sc.x, sc.w + dxPct));
-      }
+      if (drag.kind.includes("e")) nextW = Math.max(12, Math.min(100 - sc.x, sc.w + dxPct));
       if (drag.kind.includes("w")) {
         const clampedDx = Math.max(-sc.x, Math.min(sc.w - 12, dxPct));
         nextX = sc.x + clampedDx;
         nextW = sc.w - clampedDx;
       }
-      if (drag.kind.includes("s")) {
-        nextH = Math.max(12, Math.min(100 - sc.y, sc.h + dyPct));
-      }
+      if (drag.kind.includes("s")) nextH = Math.max(12, Math.min(100 - sc.y, sc.h + dyPct));
       if (drag.kind.includes("n")) {
         const clampedDy = Math.max(-sc.y, Math.min(sc.h - 12, dyPct));
         nextY = sc.y + clampedDy;
@@ -737,16 +881,12 @@ export default function HtmlToVideoClient() {
         const sourceRatio = sourceSize.width / Math.max(1, sourceSize.height);
         const hFromW = (nextW * sourceRatio) / drag.targetRatio;
         if (nextY + hFromW <= 100 && hFromW >= 10) {
-          if (drag.kind.includes("n")) {
-            nextY = sc.y + (sc.h - hFromW);
-          }
+          if (drag.kind.includes("n")) nextY = sc.y + (sc.h - hFromW);
           nextH = hFromW;
         } else {
           const wFromH = (nextH * drag.targetRatio) / sourceRatio;
           if (nextX + wFromH <= 100 && wFromH >= 10) {
-            if (drag.kind.includes("w")) {
-              nextX = sc.x + (sc.w - wFromH);
-            }
+            if (drag.kind.includes("w")) nextX = sc.x + (sc.w - wFromH);
             nextW = wFromH;
           }
         }
@@ -865,7 +1005,6 @@ export default function HtmlToVideoClient() {
       setPreviewNonce((n) => n + 1);
       setErrorMsg("");
 
-      // Uploaded full HTML pages usually target 1920x1080 layout unless landscape already matches
       if (/<!doctype|<html/i.test(raw) && sourceMode === "auto" && formatId !== "landscape") {
         setSourceMode("desktop");
         setCrop(fitCropToAspect(1920, 1080, outputSize.width, outputSize.height));
@@ -917,7 +1056,6 @@ export default function HtmlToVideoClient() {
     setPreviewNonce((n) => n + 1);
   };
 
-  // Capture a single frame PNG straight from the live preview iframe
   const downloadPoster = async () => {
     const doc = previewIframeRef.current?.contentDocument;
     if (!doc) return;
@@ -954,6 +1092,86 @@ export default function HtmlToVideoClient() {
     }
   };
 
+  const finalizeAndPersistExport = useCallback(
+    async (
+      blob: Blob,
+      ext: string,
+      mimeLabel: string,
+      width: number,
+      height: number,
+      posterDataUrl: string,
+      fileName: string
+    ) => {
+      const url = URL.createObjectURL(blob);
+      setProgressPct(100);
+      setVideoOutput((prev) => {
+        if (prev?.url && !savedUrlsRef.current.includes(prev.url)) {
+          URL.revokeObjectURL(prev.url);
+        }
+        return {
+          url,
+          sizeBytes: blob.size,
+          ext,
+          mimeLabel,
+          width,
+          height,
+          durationSec: duration,
+          fileName,
+        };
+      });
+      setExportStatus("done");
+
+      const displayTitle = uploadedName
+        ? uploadedName.replace(/\.html?$/i, "")
+        : TEMPLATES.find((t) => t.id === templateId)?.name || "Custom HTML Video";
+
+      await saveExportToDevice({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        createdAt: Date.now(),
+        fileName,
+        title: displayTitle,
+        width,
+        height,
+        durationSec: duration,
+        fps,
+        ext,
+        mimeLabel,
+        sizeBytes: blob.size,
+        videoBlob: blob,
+        posterDataUrl,
+        projectSnapshot: {
+          html,
+          css,
+          js,
+          headTags,
+          bodyClass,
+          bodyStyle,
+          bgColor,
+          duration,
+          formatId,
+          crop,
+        },
+      });
+      await refreshDeviceLibrary();
+    },
+    [
+      bgColor,
+      bodyClass,
+      bodyStyle,
+      crop,
+      css,
+      duration,
+      formatId,
+      fps,
+      headTags,
+      html,
+      js,
+      refreshDeviceLibrary,
+      templateId,
+      uploadedName,
+    ]
+  );
+
   // Full Live HTML + CSS + JS -> MP4 / WebM Conversion
   const startConversion = useCallback(async () => {
     setIsPlaying(false);
@@ -974,7 +1192,6 @@ export default function HtmlToVideoClient() {
       const totalFrames = Math.max(2, Math.round(duration * fps));
       const bitrateBps = bitrateMbps * 1_000_000;
 
-      // Mount hidden offscreen render iframe inside viewport so CSS, JS, fonts, and WebGL paint natively
       exportIframe = document.createElement("iframe");
       exportIframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
       exportIframe.setAttribute("aria-hidden", "true");
@@ -1023,7 +1240,6 @@ export default function HtmlToVideoClient() {
             __devntomExportBridge?: {
               bootReady: boolean;
               stepTo: (ms: number) => Promise<void>;
-              restore: () => void;
             };
           })
         | null;
@@ -1032,7 +1248,6 @@ export default function HtmlToVideoClient() {
         throw new Error("Unable to access HTML sandbox document for rendering.");
       }
 
-      // Wait briefly until bridge bootReady flag flips true (inline scripts & CDNs initialized)
       for (let w = 0; w < 40; w++) {
         if (iframeWin.__devntomExportBridge?.bootReady) break;
         await new Promise((r) => setTimeout(r, 50));
@@ -1054,13 +1269,13 @@ export default function HtmlToVideoClient() {
 
       capturer = await createLiveIframeCapturer(iframeDoc, srcW, srcH, bgColor);
 
-      // Step to frame 0 and snapshot poster + confirm active capture engine
       await iframeWin.__devntomExportBridge?.stepTo(0);
       const frame0Shot = await capturer.capture();
       setEngineBadge(capturer.engine);
 
       drawCroppedCanvas(ctx, frame0Shot, srcW, srcH, outW, outH, crop, fitMode, bgColor);
-      setPosterUrl(renderCanvas.toDataURL("image/png"));
+      const frame0Poster = renderCanvas.toDataURL("image/png");
+      setPosterUrl(frame0Poster);
 
       const baseSlug = uploadedName
         ? uploadedName.replace(/\.html?$/i, "").replace(/[^a-z0-9-_]+/gi, "-").toLowerCase()
@@ -1134,7 +1349,7 @@ export default function HtmlToVideoClient() {
             await new Promise((r) => setTimeout(r, 12));
           }
 
-          setProgressPct(Math.round(((i + 1) / totalFrames) * 96));
+          setProgressPct(Math.round(((i + 1) / totalFrames) * 95));
         }
 
         if (encoderFailure) throw encoderFailure;
@@ -1143,30 +1358,20 @@ export default function HtmlToVideoClient() {
         muxer.finalize();
 
         const blob = new Blob([target.buffer], { type: "video/mp4" });
-        const url = URL.createObjectURL(blob);
-        setProgressPct(100);
-        setVideoOutput((prev) => {
-          if (prev?.url) URL.revokeObjectURL(prev.url);
-          return {
-            url,
-            sizeBytes: blob.size,
-            ext: "mp4",
-            mimeLabel: wcConfig.label,
-            width: outW,
-            height: outH,
-            durationSec: duration,
-            fileName: `${baseSlug}-${outW}x${outH}.mp4`,
-          };
-        });
-        setExportStatus("done");
+        await finalizeAndPersistExport(
+          blob,
+          "mp4",
+          wcConfig.label,
+          outW,
+          outH,
+          frame0Poster,
+          `${baseSlug}-${outW}x${outH}.mp4`
+        );
         return;
       }
 
-      // MediaRecorder fallback
       if (typeof MediaRecorder === "undefined") {
-        throw new Error(
-          "Your browser does not support WebCodecs or MediaRecorder video encoding."
-        );
+        throw new Error("Your browser does not support WebCodecs or MediaRecorder encoding.");
       }
 
       const chosen = pickMediaRecorderMime(exportFormat);
@@ -1207,27 +1412,21 @@ export default function HtmlToVideoClient() {
         }
         drawCroppedCanvas(ctx, shotCanvas, srcW, srcH, outW, outH, crop, fitMode, bgColor);
 
-        setProgressPct(Math.round(((i + 1) / totalFrames) * 100));
+        setProgressPct(Math.round(((i + 1) / totalFrames) * 95));
         await new Promise((r) => setTimeout(r, frameIntervalMs));
       }
 
       recorder.stop();
       const blob = await stopped;
-      const url = URL.createObjectURL(blob);
-      setVideoOutput((prev) => {
-        if (prev?.url) URL.revokeObjectURL(prev.url);
-        return {
-          url,
-          sizeBytes: blob.size,
-          ext: chosen.ext,
-          mimeLabel: chosen.label,
-          width: outW,
-          height: outH,
-          durationSec: duration,
-          fileName: `${baseSlug}-${outW}x${outH}.${chosen.ext}`,
-        };
-      });
-      setExportStatus("done");
+      await finalizeAndPersistExport(
+        blob,
+        chosen.ext,
+        chosen.label,
+        outW,
+        outH,
+        frame0Poster,
+        `${baseSlug}-${outW}x${outH}.${chosen.ext}`
+      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -1254,6 +1453,7 @@ export default function HtmlToVideoClient() {
     css,
     duration,
     exportFormat,
+    finalizeAndPersistExport,
     fitMode,
     fps,
     headTags,
@@ -1269,11 +1469,52 @@ export default function HtmlToVideoClient() {
     uploadedName,
   ]);
 
-  const cancelConversion = () => {
-    cancelRenderRef.current = true;
+  const restoreProjectSnapshot = (item: DeviceVideoView) => {
+    const snap = item.projectSnapshot;
+    setUploadedName(item.title);
+    setHtml(snap.html);
+    setCss(snap.css);
+    setJs(snap.js);
+    setHeadTags(snap.headTags);
+    setBodyClass(snap.bodyClass);
+    setBodyStyle(snap.bodyStyle);
+    setBgColor(snap.bgColor);
+    setDuration(snap.duration);
+    setFormatId(snap.formatId);
+    setCrop(snap.crop);
+    setCurrentTime(0);
+    setIsPlaying(true);
+    setPreviewNonce((n) => n + 1);
+    setMobileTab("preview");
   };
 
-  // Compute pixel-exact CSS transform aligning source iframe (srcW x srcH) inside Preview Box (previewBoxSize)
+  const playStoredVideo = (item: DeviceVideoView) => {
+    setPosterUrl(item.posterDataUrl);
+    setVideoOutput({
+      url: item.objectUrl,
+      sizeBytes: item.sizeBytes,
+      ext: item.ext,
+      mimeLabel: item.mimeLabel,
+      width: item.width,
+      height: item.height,
+      durationSec: item.durationSec,
+      fileName: item.fileName,
+    });
+    setExportStatus("done");
+  };
+
+  const removeStoredVideo = async (id: string) => {
+    await deleteDeviceExport(id);
+    await refreshDeviceLibrary();
+  };
+
+  const clearAllLocalStorageAndLibrary = async () => {
+    clearWorkspaceDraft();
+    await clearAllDeviceExports();
+    await refreshDeviceLibrary();
+    setLastSavedText("Cleared local device storage");
+  };
+
   const previewTransformStyle = useMemo(() => {
     const boxW = Math.max(100, previewBoxSize.w);
     const boxH = Math.max(100, previewBoxSize.h);
@@ -1309,129 +1550,177 @@ export default function HtmlToVideoClient() {
     );
   }, [cropBoxSize.h, cropBoxSize.w, sourceSize.height, sourceSize.width]);
 
-  const cropPixelReadout = useMemo(() => {
-    return {
-      pxW: Math.round((crop.w / 100) * sourceSize.width),
-      pxH: Math.round((crop.h / 100) * sourceSize.height),
-    };
-  }, [crop.h, crop.w, sourceSize.height, sourceSize.width]);
+  const totalStoredBytes = useMemo(
+    () => savedVideos.reduce((acc, v) => acc + v.sizeBytes, 0),
+    [savedVideos]
+  );
 
-  const codeEditorSection = (
-    <div
-      onDragOver={(e) => {
-        e.preventDefault();
-        setIsDragOver(true);
-      }}
-      onDragLeave={() => setIsDragOver(false)}
-      onDrop={handleFileDrop}
-      className={`rounded-xl border p-3.5 transition ${
-        isDragOver ? "border-sky-400 bg-sky-500/10" : "border-white/10 bg-[#050912]"
-      }`}
-    >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] p-1">
-          {(
-            [
-              ["html", "HTML"],
-              ["css", "CSS"],
-              ["js", "JS"],
-              ["head", "Head / CDN"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setCodeTab(id)}
-              className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap shrink-0 rounded-md px-2.5 text-xs font-semibold transition ${
-                codeTab === id ? "bg-[#007BFF] text-white" : "text-slate-300 hover:text-white"
-              }`}
-            >
-              {id === "html" && <Code2 size={12} aria-hidden="true" />}
-              {label}
-            </button>
-          ))}
-        </div>
-
+  // Panel 1: Simple Plain-English Quick Setup (default view so non-coders aren't overwhelmed)
+  const setupPanelSection = (
+    <div className="rounded-xl border border-white/10 bg-[#050912] p-4">
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+        <p className="text-xs font-semibold text-sky-300">Video &amp; Output Controls</p>
         <button
           type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:border-sky-400 hover:text-white"
+          onClick={() => {
+            setDesktopSideTab("code");
+            setMobileTab("code");
+          }}
+          className="text-xs font-medium text-sky-400 underline underline-offset-4 hover:text-white"
         >
-          <Upload size={13} aria-hidden="true" />
-          Upload .html
+          Edit HTML / CSS / JS
         </button>
       </div>
 
-      {uploadedName && (
-        <div className="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
-          <span className="flex min-w-0 items-center gap-2 truncate">
-            <FileCode2 size={14} className="shrink-0 text-sky-400" aria-hidden="true" />
-            <span className="truncate font-mono">{uploadedName}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => applyTemplate(templateId)}
-            className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-sky-300 hover:text-white"
-          >
-            Clear
-          </button>
+      <div className="mt-4 space-y-4">
+        {/* Easy Duration Buttons + Number Input */}
+        <div>
+          <div className="flex items-center justify-between text-xs text-slate-300">
+            <span>Video Duration</span>
+            <span className="font-mono tabular-nums text-white">{duration} seconds</span>
+          </div>
+          <div className="mt-2 grid grid-cols-4 gap-2">
+            {[3, 5, 10, 15].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => setDuration(sec)}
+                className={`min-h-[42px] rounded-lg border font-mono text-xs font-semibold tabular-nums transition ${
+                  duration === sec
+                    ? "border-sky-400 bg-[#007BFF]/20 text-white"
+                    : "border-white/15 bg-[#060C18] text-slate-300 hover:border-white/30"
+                }`}
+              >
+                {sec}s
+              </button>
+            ))}
+          </div>
         </div>
-      )}
 
-      {codeTab === "html" && (
-        <textarea
-          aria-label="HTML markup editor"
-          value={html}
-          onChange={(e) => setHtml(e.target.value)}
-          rows={11}
-          spellCheck={false}
-          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-sky-100 outline-none focus:border-sky-400"
-          placeholder="<div>Paste HTML markup or drop a complete .html file...</div>"
-        />
-      )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs text-slate-300">
+            Custom Seconds
+            <input
+              type="number"
+              min={1}
+              max={30}
+              step={0.5}
+              value={duration}
+              onChange={(e) => setDuration(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+              className={`${controlInputCls} font-mono tabular-nums`}
+            />
+          </label>
 
-      {codeTab === "css" && (
-        <textarea
-          aria-label="CSS stylesheet editor"
-          value={css}
-          onChange={(e) => setCss(e.target.value)}
-          rows={11}
-          spellCheck={false}
-          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-emerald-100 outline-none focus:border-sky-400"
-          placeholder=".stage { background: #050E1F; color: #fff; }"
-        />
-      )}
+          <label className="block text-xs text-slate-300">
+            Video Format
+            <select
+              value={exportFormat}
+              onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
+              className={controlInputCls}
+            >
+              <option value="mp4">MP4 (H.264 · Recommended)</option>
+              <option value="webm">WebM (VP9 / VP8)</option>
+            </select>
+          </label>
 
-      {codeTab === "js" && (
-        <textarea
-          aria-label="JavaScript animation editor"
-          value={js}
-          onChange={(e) => setJs(e.target.value)}
-          rows={11}
-          spellCheck={false}
-          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-amber-100 outline-none focus:border-sky-400"
-          placeholder="// JavaScript requestAnimationFrame, Canvas 2D/WebGL, GSAP, counters..."
-        />
-      )}
+          {formatId === "landscape" && (
+            <label className="block text-xs text-slate-300">
+              Landscape Resolution
+              <select
+                value={landscapeQuality}
+                onChange={(e) => setLandscapeQuality(e.target.value as "1080p" | "720p")}
+                className={controlInputCls}
+              >
+                <option value="1080p">Full HD (1920×1080)</option>
+                <option value="720p">HD Ready (1280×720)</option>
+              </select>
+            </label>
+          )}
 
-      {codeTab === "head" && (
-        <textarea
-          aria-label="Head links and CDN scripts"
-          value={headTags}
-          onChange={(e) => setHeadTags(e.target.value)}
-          rows={11}
-          spellCheck={false}
-          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-slate-200 outline-none focus:border-sky-400"
-          placeholder='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?..." />'
-        />
-      )}
+          <label className="block text-xs text-slate-300">
+            Smoothness (FPS)
+            <select
+              value={fps}
+              onChange={(e) => setFps(Number(e.target.value))}
+              className={controlInputCls}
+            >
+              <option value={24}>24 fps (Film Look)</option>
+              <option value={30}>30 fps (Standard Social)</option>
+              <option value={60}>60 fps (Ultra Smooth)</option>
+            </select>
+          </label>
 
-      <p className="mt-2 font-mono text-[11px] text-slate-400">
-        Supports HTML + CSS + inline JS, Canvas, SVG, Tailwind CDN, fonts &amp; @keyframes
-      </p>
+          <label className="block text-xs text-slate-300">
+            Added Motion
+            <select
+              value={motion}
+              onChange={(e) => setMotion(e.target.value as MotionStyle)}
+              className={controlInputCls}
+            >
+              <option value="none">None (Use HTML animations)</option>
+              <option value="fade">Gentle Fade In / Out</option>
+              <option value="zoom-in">Slow Camera Zoom</option>
+              <option value="slide-up">Smooth Slide-Up</option>
+            </select>
+          </label>
+
+          <label className="block text-xs text-slate-300">
+            Canvas Backdrop
+            <div className="mt-1.5 flex items-center gap-2">
+              <input
+                type="color"
+                aria-label="Canvas background color"
+                value={bgColor}
+                onChange={(e) => setBgColor(e.target.value)}
+                className="h-11 w-12 shrink-0 cursor-pointer rounded border border-white/15 bg-transparent"
+              />
+              <input
+                value={bgColor}
+                onChange={(e) => setBgColor(e.target.value)}
+                className="min-h-[44px] w-full rounded-lg border border-white/15 bg-[#060C18] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
+              />
+            </div>
+          </label>
+        </div>
+
+        <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+          <label className="block text-xs text-slate-300">
+            <span className="flex justify-between">
+              <span>Video Quality</span>
+              <span className="font-mono tabular-nums">{bitrateMbps} Mbps</span>
+            </span>
+            <input
+              type="range"
+              min={2}
+              max={16}
+              step={1}
+              value={bitrateMbps}
+              onChange={(e) => setBitrateMbps(Number(e.target.value))}
+              className="mt-2.5 h-6 w-full accent-[#007BFF]"
+            />
+          </label>
+
+          <label className="block text-xs text-slate-300">
+            <span className="flex justify-between">
+              <span>Frame Margin</span>
+              <span className="font-mono tabular-nums">{paddingPx}px</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={80}
+              step={4}
+              value={paddingPx}
+              onChange={(e) => setPaddingPx(Number(e.target.value))}
+              className="mt-2.5 h-6 w-full accent-[#007BFF]"
+            />
+          </label>
+        </div>
+      </div>
     </div>
   );
 
+  // Panel 2: Interactive Cropper
   const cropControlsSection = (
     <div className="rounded-xl border border-white/10 bg-[#050912] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1440,7 +1729,7 @@ export default function HtmlToVideoClient() {
           Frame &amp; Custom Cropping
         </p>
         <span className="font-mono text-[11px] tabular-nums text-slate-400">
-          {cropPixelReadout.pxW}×{cropPixelReadout.pxH} px
+          {Math.round((crop.w / 100) * sourceSize.width)}×{Math.round((crop.h / 100) * sourceSize.height)} px
         </span>
       </div>
 
@@ -1503,7 +1792,7 @@ export default function HtmlToVideoClient() {
 
       <div className="mt-4">
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-slate-300">
-          <span>Drag corners to crop HTML page</span>
+          <span>Drag corners to frame crop region</span>
           <button
             type="button"
             onClick={() => setLockCropAspect((v) => !v)}
@@ -1697,150 +1986,100 @@ export default function HtmlToVideoClient() {
     </div>
   );
 
-  const exportSettingsSection = (
-    <div className="rounded-xl border border-white/10 bg-[#050912] p-4">
-      <p className="flex items-center gap-2 text-xs font-semibold text-sky-300">
-        <Settings2 size={14} aria-hidden="true" />
-        Video &amp; Motion Settings
-      </p>
-
-      <div className="mt-3.5 grid gap-3 sm:grid-cols-2">
-        <label className="block text-xs text-slate-300">
-          Output Format
-          <select
-            value={exportFormat}
-            onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
-            className={controlInputCls}
-          >
-            <option value="mp4">MP4 (H.264 Universal)</option>
-            <option value="webm">WebM (VP9 / VP8)</option>
-          </select>
-        </label>
-
-        {formatId === "landscape" ? (
-          <label className="block text-xs text-slate-300">
-            Landscape Resolution
-            <select
-              value={landscapeQuality}
-              onChange={(e) => setLandscapeQuality(e.target.value as "1080p" | "720p")}
-              className={controlInputCls}
+  // Panel 3: HTML / CSS / JS / Head Code Editor
+  const codeEditorSection = (
+    <div className="rounded-xl border border-white/10 bg-[#050912] p-3.5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] p-1">
+          {(
+            [
+              ["html", "HTML"],
+              ["css", "CSS"],
+              ["js", "JS"],
+              ["head", "Head / CDN"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setCodeTab(id)}
+              className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap shrink-0 rounded-md px-2.5 text-xs font-semibold transition ${
+                codeTab === id ? "bg-[#007BFF] text-white" : "text-slate-300 hover:text-white"
+              }`}
             >
-              <option value="1080p">Full HD 1920×1080</option>
-              <option value="720p">HD 1280×720</option>
-            </select>
-          </label>
-        ) : (
-          <label className="block text-xs text-slate-300">
-            Frame Rate (FPS)
-            <select
-              value={fps}
-              onChange={(e) => setFps(Number(e.target.value))}
-              className={controlInputCls}
-            >
-              <option value={24}>24 fps (Cinematic)</option>
-              <option value={30}>30 fps (Standard)</option>
-              <option value={60}>60 fps (Smooth)</option>
-            </select>
-          </label>
-        )}
-
-        {formatId === "landscape" && (
-          <label className="block text-xs text-slate-300">
-            Frame Rate (FPS)
-            <select
-              value={fps}
-              onChange={(e) => setFps(Number(e.target.value))}
-              className={controlInputCls}
-            >
-              <option value={24}>24 fps (Cinematic)</option>
-              <option value={30}>30 fps (Standard)</option>
-              <option value={60}>60 fps (Smooth)</option>
-            </select>
-          </label>
-        )}
-
-        <label className="block text-xs text-slate-300">
-          Duration (seconds)
-          <input
-            type="number"
-            min={1}
-            max={30}
-            step={0.5}
-            value={duration}
-            onChange={(e) => setDuration(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
-            className={`${controlInputCls} font-mono tabular-nums`}
-          />
-        </label>
-
-        <label className="block text-xs text-slate-300">
-          Motion Wrapper
-          <select
-            value={motion}
-            onChange={(e) => setMotion(e.target.value as MotionStyle)}
-            className={controlInputCls}
-          >
-            <option value="none">Native HTML / CSS / JS Only</option>
-            <option value="fade">Fade In &amp; Out</option>
-            <option value="zoom-in">Slow Zoom In</option>
-            <option value="slide-up">Slide-Up Reveal</option>
-          </select>
-        </label>
-
-        <label className="block text-xs text-slate-300">
-          <span className="flex justify-between">
-            <span>Video Bitrate</span>
-            <span className="font-mono tabular-nums">{bitrateMbps} Mbps</span>
-          </span>
-          <input
-            type="range"
-            min={2}
-            max={16}
-            step={1}
-            value={bitrateMbps}
-            onChange={(e) => setBitrateMbps(Number(e.target.value))}
-            className="mt-3 h-6 w-full accent-[#007BFF]"
-          />
-        </label>
-
-        <label className="block text-xs text-slate-300">
-          Canvas Backdrop
-          <div className="mt-1.5 flex items-center gap-2">
-            <input
-              type="color"
-              aria-label="Canvas background color"
-              value={bgColor}
-              onChange={(e) => setBgColor(e.target.value)}
-              className="h-11 w-12 shrink-0 cursor-pointer rounded border border-white/15 bg-transparent"
-            />
-            <input
-              value={bgColor}
-              onChange={(e) => setBgColor(e.target.value)}
-              className="min-h-[44px] w-full rounded-lg border border-white/15 bg-[#060C18] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
-            />
-          </div>
-        </label>
-
-        <label className="block text-xs text-slate-300">
-          <span className="flex justify-between">
-            <span>Inner Padding</span>
-            <span className="font-mono tabular-nums">{paddingPx}px</span>
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={80}
-            step={4}
-            value={paddingPx}
-            onChange={(e) => setPaddingPx(Number(e.target.value))}
-            className="mt-3 h-6 w-full accent-[#007BFF]"
-          />
-        </label>
+              {id === "html" && <Code2 size={12} aria-hidden="true" />}
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
+
+      {codeTab === "html" && (
+        <textarea
+          aria-label="HTML markup editor"
+          value={html}
+          onChange={(e) => setHtml(e.target.value)}
+          rows={11}
+          spellCheck={false}
+          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-sky-100 outline-none focus:border-sky-400"
+          placeholder="<div>Paste HTML markup or drop a complete .html file...</div>"
+        />
+      )}
+
+      {codeTab === "css" && (
+        <textarea
+          aria-label="CSS stylesheet editor"
+          value={css}
+          onChange={(e) => setCss(e.target.value)}
+          rows={11}
+          spellCheck={false}
+          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-emerald-100 outline-none focus:border-sky-400"
+          placeholder=".stage { background: #050E1F; color: #fff; }"
+        />
+      )}
+
+      {codeTab === "js" && (
+        <textarea
+          aria-label="JavaScript animation editor"
+          value={js}
+          onChange={(e) => setJs(e.target.value)}
+          rows={11}
+          spellCheck={false}
+          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-amber-100 outline-none focus:border-sky-400"
+          placeholder="// JavaScript requestAnimationFrame, Canvas 2D/WebGL, GSAP, counters..."
+        />
+      )}
+
+      {codeTab === "head" && (
+        <textarea
+          aria-label="Head links and CDN scripts"
+          value={headTags}
+          onChange={(e) => setHeadTags(e.target.value)}
+          rows={11}
+          spellCheck={false}
+          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-slate-200 outline-none focus:border-sky-400"
+          placeholder='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?..." />'
+        />
+      )}
+
+      <p className="mt-2 font-mono text-[11px] text-slate-400">
+        Changes auto-save locally to this device
+      </p>
     </div>
   );
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-[#0A1220] p-3.5 shadow-[0_24px_80px_rgba(2,5,11,0.5)] sm:p-6">
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragOver(true);
+      }}
+      onDragLeave={() => setIsDragOver(false)}
+      onDrop={handleFileDrop}
+      className={`rounded-2xl border bg-[#0A1220] p-3.5 shadow-[0_24px_80px_rgba(2,5,11,0.5)] transition sm:p-6 ${
+        isDragOver ? "border-sky-400 ring-2 ring-sky-400/30" : "border-white/10"
+      }`}
+    >
       <input
         ref={fileInputRef}
         type="file"
@@ -1849,17 +2088,59 @@ export default function HtmlToVideoClient() {
         className="hidden"
       />
 
-      {/* Top Studio Bar: Templates + Upload HTML */}
-      <div className="flex flex-col gap-3 border-b border-white/10 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+      {/* Step 1: Prominent, Easy Upload Bar + Template Switcher */}
+      <div className="rounded-xl border border-dashed border-sky-400/35 bg-[#050912] p-3.5 sm:p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3 sm:items-center">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-400/30 bg-sky-500/15 text-sky-400">
+              <FileCode2 size={20} aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-white">
+                {uploadedName ? `Loaded: ${uploadedName}` : "Drop any .html file here or pick a starter"}
+              </p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <HardDrive size={12} className="text-emerald-400" aria-hidden="true" />
+                  {lastSavedText}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>Works 100% locally in your browser</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-[#007BFF] px-4 text-xs font-semibold text-white transition hover:bg-[#0062D1] sm:flex-initial"
+            >
+              <Upload size={14} aria-hidden="true" />
+              Choose .html File
+            </button>
+            <button
+              type="button"
+              onClick={() => applyTemplate(templateId)}
+              aria-label="Reset studio to active preset"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-slate-300 transition hover:border-sky-400 hover:text-white"
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-2 overflow-x-auto border-t border-white/10 pt-3">
+          <span className="shrink-0 text-[11px] font-medium text-slate-400">Try a template:</span>
           {TEMPLATES.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => applyTemplate(t.id)}
-              className={`min-h-[40px] whitespace-nowrap shrink-0 rounded-lg px-3.5 text-xs font-medium transition ${
+              className={`min-h-[38px] whitespace-nowrap shrink-0 rounded-lg px-3 text-xs font-medium transition ${
                 templateId === t.id && !uploadedName
-                  ? "bg-[#007BFF] text-white"
+                  ? "bg-white text-[#0B1F3B]"
                   : "border border-white/15 bg-white/[0.04] text-slate-200 hover:bg-white/10"
               }`}
             >
@@ -1867,29 +2148,9 @@ export default function HtmlToVideoClient() {
             </button>
           ))}
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-sky-400/40 bg-sky-500/15 px-4 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 sm:flex-initial"
-          >
-            <Upload size={14} aria-hidden="true" />
-            Upload .html file
-          </button>
-          <button
-            type="button"
-            onClick={() => applyTemplate(templateId)}
-            aria-label="Reset studio to active preset"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-slate-300 transition hover:border-sky-400 hover:text-white"
-          >
-            <RotateCcw size={14} aria-hidden="true" />
-            <span className="hidden sm:inline">Reset</span>
-          </button>
-        </div>
       </div>
 
-      {/* Format Switcher: 3 Main Sizes + Custom Crop */}
+      {/* Step 2: Output Size Presets (Reels, Landscape, Square, Custom Crop) */}
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
           { id: "reels" as const, title: "Reels", dims: "9:16 · 1080×1920", Icon: Smartphone },
@@ -1930,13 +2191,13 @@ export default function HtmlToVideoClient() {
         })}
       </div>
 
-      {/* Mobile-First Section Tabs (< lg only) */}
+      {/* Mobile-First Section Switcher (< lg) */}
       <div className="mt-4 grid grid-cols-4 gap-1 rounded-xl border border-white/10 bg-[#050912] p-1 lg:hidden">
         {[
           { id: "preview" as const, label: "Preview", Icon: Play },
-          { id: "code" as const, label: "Code", Icon: Code2 },
+          { id: "setup" as const, label: "Setup", Icon: SlidersHorizontal },
           { id: "crop" as const, label: "Crop", Icon: Crop },
-          { id: "settings" as const, label: "Settings", Icon: SlidersHorizontal },
+          { id: "code" as const, label: "Code", Icon: Code2 },
         ].map(({ id, label, Icon }) => {
           const active = mobileTab === id;
           return (
@@ -1957,7 +2218,7 @@ export default function HtmlToVideoClient() {
 
       {/* Main Responsive Workbench */}
       <div className="mt-4 grid gap-5 lg:grid-cols-12">
-        {/* LEFT: Code (HTML/CSS/JS/Head), Custom Cropper, Settings */}
+        {/* LEFT: Setup / Crop / Code */}
         <div
           className={`flex flex-col gap-4 lg:col-span-5 ${
             mobileTab === "preview" ? "hidden lg:flex" : "flex"
@@ -1965,9 +2226,9 @@ export default function HtmlToVideoClient() {
         >
           <div className="hidden grid-cols-3 gap-1 rounded-xl border border-white/10 bg-[#050912] p-1 lg:grid">
             {[
-              { id: "code" as const, label: "HTML / CSS / JS", Icon: Code2 },
+              { id: "setup" as const, label: "Quick Setup", Icon: SlidersHorizontal },
               { id: "crop" as const, label: "Custom Crop", Icon: Crop },
-              { id: "settings" as const, label: "Settings", Icon: Settings2 },
+              { id: "code" as const, label: "HTML / CSS / JS", Icon: Code2 },
             ].map(({ id, label, Icon }) => (
               <button
                 key={id}
@@ -1985,18 +2246,18 @@ export default function HtmlToVideoClient() {
             ))}
           </div>
 
-          <div className={`${mobileTab === "code" ? "block" : "hidden"} ${desktopSideTab === "code" ? "lg:block" : "lg:hidden"}`}>
-            {codeEditorSection}
+          <div className={`${mobileTab === "setup" ? "block" : "hidden"} ${desktopSideTab === "setup" ? "lg:block" : "lg:hidden"}`}>
+            {setupPanelSection}
           </div>
           <div className={`${mobileTab === "crop" ? "block" : "hidden"} ${desktopSideTab === "crop" ? "lg:block" : "lg:hidden"}`}>
             {cropControlsSection}
           </div>
-          <div className={`${mobileTab === "settings" ? "block" : "hidden"} ${desktopSideTab === "settings" ? "lg:block" : "lg:hidden"}`}>
-            {exportSettingsSection}
+          <div className={`${mobileTab === "code" ? "block" : "hidden"} ${desktopSideTab === "code" ? "lg:block" : "lg:hidden"}`}>
+            {codeEditorSection}
           </div>
         </div>
 
-        {/* RIGHT: Live Browser Sandbox Preview + Scrubber */}
+        {/* RIGHT: Live Interactive Preview Stage + Timeline */}
         <div
           className={`flex flex-col gap-4 lg:col-span-7 ${
             mobileTab === "preview" ? "flex" : "hidden lg:flex"
@@ -2130,14 +2391,14 @@ export default function HtmlToVideoClient() {
         </div>
       </div>
 
-      {/* Bottom Convert Bar */}
+      {/* Step 3: Export Action Bar */}
       <div className="mt-5 rounded-xl border border-white/10 bg-[#050912] p-4">
         {exportStatus === "rendering" ? (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
             <div className="min-w-0 flex-1">
               <div className="mb-1.5 flex items-center justify-between text-xs">
                 <span className="font-medium text-sky-300">
-                  Encoding {exportFormat.toUpperCase()} frames ({outputSize.width}×{outputSize.height})
+                  Creating {exportFormat.toUpperCase()} locally ({outputSize.width}×{outputSize.height})
                   {engineBadge ? ` · ${engineBadge}` : ""}
                 </span>
                 <span className="font-mono tabular-nums text-white">{progressPct}%</span>
@@ -2151,7 +2412,9 @@ export default function HtmlToVideoClient() {
             </div>
             <button
               type="button"
-              onClick={cancelConversion}
+              onClick={() => {
+                cancelRenderRef.current = true;
+              }}
               className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-rose-400/50 bg-rose-500/15 px-5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
             >
               <Square size={12} aria-hidden="true" />
@@ -2161,7 +2424,7 @@ export default function HtmlToVideoClient() {
         ) : (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="font-mono text-xs tabular-nums text-slate-400">
-              {outputSize.width}×{outputSize.height} · {Math.round(duration * fps)} frames · {fps} fps · {bitrateMbps} Mbps · {exportFormat.toUpperCase()}
+              {outputSize.width}×{outputSize.height} · {duration}s · {fps} fps · {bitrateMbps} Mbps · {exportFormat.toUpperCase()}
             </p>
             <button
               type="button"
@@ -2169,7 +2432,7 @@ export default function HtmlToVideoClient() {
               className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#007BFF] px-6 text-sm font-semibold text-white transition hover:bg-[#0062D1] active:scale-[0.99] sm:w-auto"
             >
               <Film size={16} aria-hidden="true" />
-              Convert HTML to {exportFormat.toUpperCase()}
+              Create {exportFormat.toUpperCase()} Video
             </button>
           </div>
         )}
@@ -2187,7 +2450,7 @@ export default function HtmlToVideoClient() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
               <Check size={16} aria-hidden="true" />
-              Video ready — {videoOutput.mimeLabel}
+              Saved on this device — {videoOutput.mimeLabel}
             </div>
             <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-slate-300">
               <span>{videoOutput.width}×{videoOutput.height}</span>
@@ -2227,6 +2490,103 @@ export default function HtmlToVideoClient() {
           </div>
         </div>
       )}
+
+      {/* Local Device Saved Library (IndexedDB) */}
+      <div className="mt-5 rounded-xl border border-white/10 bg-[#050912] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <HardDrive size={15} className="text-sky-400" aria-hidden="true" />
+              Saved on this device
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              {savedVideos.length > 0
+                ? `${savedVideos.length} rendered video${savedVideos.length === 1 ? "" : "s"} · ${formatBytes(totalStoredBytes)} stored locally in browser IndexedDB`
+                : "Your exported MP4 renders and HTML edits stay saved privately in your browser between visits."}
+            </p>
+          </div>
+
+          {(savedVideos.length > 0 || uploadedName) && (
+            <button
+              type="button"
+              onClick={() => void clearAllLocalStorageAndLibrary()}
+              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-slate-300 transition hover:border-rose-400/50 hover:text-rose-200"
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              Clear device data
+            </button>
+          )}
+        </div>
+
+        {savedVideos.length > 0 && (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {savedVideos.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#0A1220] p-3"
+              >
+                <div className="flex items-start gap-3">
+                  {item.posterDataUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={item.posterDataUrl}
+                      alt={`${item.title} frame`}
+                      className="h-14 w-16 shrink-0 rounded-md border border-white/10 bg-black object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-16 shrink-0 items-center justify-center rounded-md border border-white/10 bg-black text-slate-500">
+                      <Film size={18} aria-hidden="true" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-white">{item.title}</p>
+                    <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-400">
+                      {item.width}×{item.height} · {item.durationSec}s · {formatBytes(item.sizeBytes)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {formatRelativeTime(item.createdAt)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => playStoredVideo(item)}
+                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-md border border-white/15 bg-white/[0.04] px-2.5 text-[11px] font-medium text-white hover:border-sky-400"
+                  >
+                    <Play size={11} aria-hidden="true" />
+                    Preview
+                  </button>
+                  <a
+                    href={item.objectUrl}
+                    download={item.fileName}
+                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-md bg-emerald-500/20 px-2.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30"
+                  >
+                    <Download size={11} aria-hidden="true" />
+                    .{item.ext.toUpperCase()}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => restoreProjectSnapshot(item)}
+                    className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-white/15 px-2.5 text-[11px] font-medium text-slate-300 hover:text-white"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${item.title}`}
+                    onClick={() => void removeStoredVideo(item.id)}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-white/10 text-slate-400 hover:border-rose-400/40 hover:text-rose-300"
+                  >
+                    <Trash2 size={12} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
