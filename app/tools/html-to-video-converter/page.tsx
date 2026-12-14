@@ -120,15 +120,15 @@ export default function Page() {
   return (
     <main
       id="main"
-      className={`${studioSans.variable} ${studioMono.variable} bg-white font-[family-name:var(--font-studio-sans)] text-slate-900 [&_code]:font-[family-name:var(--font-studio-mono)] [&_.font-mono]:font-[family-name:var(--font-studio-mono)]`}
+      className={`${studioSans.variable} ${studioMono.variable} overflow-x-clip bg-white font-[family-name:var(--font-studio-sans)] text-slate-900 [&_code]:font-[family-name:var(--font-studio-mono)] [&_.font-mono]:font-[family-name:var(--font-studio-mono)]`}
     >
       {jsonLd.map((d, i) => (
         <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: toJsonLdScript(d) }} />
       ))}
 
-      <section className="bg-[#050912] px-4 pb-12 pt-24 text-white sm:px-6 lg:pb-16 lg:pt-28">
+      <section className="bg-[#050912] px-3 pb-10 pt-20 text-white sm:px-6 sm:pb-14 sm:pt-28 lg:pb-16">
         <div className="mx-auto max-w-6xl">
-          <nav aria-label="Breadcrumb" className="mb-4 text-xs text-slate-400 sm:text-sm">
+          <nav aria-label="Breadcrumb" className="mb-3 text-xs text-slate-400 sm:mb-4 sm:text-sm">
             <Link href="/" className="hover:text-sky-400">Home</Link>
             <span className="mx-2" aria-hidden="true">/</span>
             <Link href="/tools" className="hover:text-sky-400">Tools</Link>
@@ -136,16 +136,16 @@ export default function Page() {
             <span className="text-slate-200">HTML to MP4 Studio</span>
           </nav>
 
-          <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-            <h1 className="max-w-2xl text-balance text-3xl font-extrabold tracking-[-0.03em] sm:text-5xl">
+          <div className="flex flex-col gap-2.5 md:flex-row md:items-end md:justify-between md:gap-4">
+            <h1 className="max-w-2xl text-balance text-2xl font-extrabold tracking-[-0.03em] sm:text-4xl lg:text-5xl">
               HTML to MP4 <span className="text-sky-400">Video Studio</span>
             </h1>
-            <p className="max-w-md text-sm leading-relaxed text-slate-300">
-              Drop any <code className="text-sky-300">.html</code> file with CSS, JavaScript, or Canvas, frame Reels, Landscape, Square, or Custom Crop, and save crisp MP4s straight to your device.
+            <p className="max-w-md text-xs leading-relaxed text-slate-300 sm:text-sm">
+              Drop any <code className="text-sky-300">.html</code> file with CSS, JavaScript, Canvas, or audio SFX, frame Reels, Landscape, Square, or Custom Crop, and save crisp MP4s straight to your device.
             </p>
           </div>
 
-          <div className="mt-6 sm:mt-8">
+          <div className="mt-4 sm:mt-8">
             <HtmlToVideoClient />
           </div>
         </div>

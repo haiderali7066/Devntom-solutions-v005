@@ -21,6 +21,13 @@ export type ParsedHtmlBundle = {
   bodyStyle: string;
 };
 
+export type CollectedPcmAudio = {
+  sampleRate: number;
+  left: Float32Array;
+  right: Float32Array;
+  hasAudioSignal: boolean;
+};
+
 const TRANSPARENT_PIXEL =
   "data:image/png;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
@@ -62,6 +69,17 @@ export function fitCropToAspect(
   return clampCrop({ x: 0, y: (100 - hPct) / 2, w: 100, h: hPct });
 }
 
+export function detectHtmlAudioPotential(
+  html: string,
+  js: string,
+  headTags: string
+): boolean {
+  const combined = `${html}\n${js}\n${headTags}`;
+  return /<\s*(audio|video)\b|AudioContext|webkitAudioContext|new\s+Audio\b|createOscillator|createBufferSource|createMediaElementSource|Howl\b|Tone\.|\.play\s*\(/i.test(
+    combined
+  );
+}
+
 /**
  * Extracts body HTML, inline CSS, inline JS, external <head> links/CDNs,
  * and body attributes from an uploaded .html document.
@@ -80,24 +98,20 @@ export function parseUploadedHtmlDocument(rawHtml: string): ParsedHtmlBundle {
     const jsParts: string[] = [];
     const headParts: string[] = [];
 
-    // Keep <head> stylesheets, fonts, base, and external CDN <script src="...">
     doc.head?.querySelectorAll("link, meta, script[src]").forEach((el) => {
       if (el.tagName === "META" && el.hasAttribute("charset")) return;
       headParts.push(el.outerHTML);
     });
 
-    // Extract all <style> rules from head & body in order
     doc.querySelectorAll("style").forEach((styleEl) => {
       if (styleEl.textContent?.trim()) cssParts.push(styleEl.textContent.trim());
       styleEl.remove();
     });
 
-    // Separate external CDN scripts from inline JS scripts
     doc.querySelectorAll("script").forEach((scriptEl) => {
       const src = scriptEl.getAttribute("src");
       const type = (scriptEl.getAttribute("type") || "").toLowerCase();
       if (src) {
-        // Already captured if inside head; capture body CDN scripts too
         if (!scriptEl.closest("head")) headParts.push(scriptEl.outerHTML);
       } else if (
         (!type || type === "text/javascript" || type === "application/javascript" || type === "module") &&
@@ -192,7 +206,8 @@ function motionStyleTag(
 }
 
 /**
- * Builds live interactive preview HTML running user HTML + CSS + JS + CDN dependencies.
+ * Builds live interactive preview HTML running user HTML + CSS + JS + CDN dependencies,
+ * plus live mute/unmute routing for Web Audio (AudioContext) and <audio>/<video> SFX.
  */
 export function buildLivePreviewSrcDoc(opts: {
   html: string;
@@ -207,6 +222,7 @@ export function buildLivePreviewSrcDoc(opts: {
   paddingPx: number;
   durationSec: number;
   motion: MotionStyle;
+  audioEnabled: boolean;
 }): string {
   const safeCss = opts.css.replace(/<\/style>/gi, "");
   const safeJs = escapeScriptClose(opts.js);
@@ -236,6 +252,79 @@ export function buildLivePreviewSrcDoc(opts: {
         }
         return origGC.call(this, t, attrs);
       };
+
+      // Audio on/off gate for both Web Audio API (SFX/synths) and HTMLMediaElement (<audio>/<video>/new Audio)
+      window.__devntomAudioEnabled = ${opts.audioEnabled ? "true" : "false"};
+      var mediaRegistry = new Set();
+      var masterGains = [];
+      var activeContexts = [];
+
+      var NativeAC = window.AudioContext || window.webkitAudioContext;
+      if (NativeAC) {
+        var origConnect = AudioNode.prototype.connect;
+        AudioNode.prototype.connect = function(target) {
+          if (target && this && !this.__devntomMaster && target === this.context.destination) {
+            var mg = this.context.__devntomMasterGain;
+            if (mg) {
+              var args = Array.prototype.slice.call(arguments);
+              args[0] = mg;
+              return origConnect.apply(this, args);
+            }
+          }
+          return origConnect.apply(this, arguments);
+        };
+
+        var WrappedAC = function() {
+          var ctx = arguments.length ? new NativeAC(arguments[0]) : new NativeAC();
+          try {
+            var mg = ctx.createGain();
+            mg.gain.value = window.__devntomAudioEnabled ? 1 : 0;
+            mg.__devntomMaster = true;
+            origConnect.call(mg, ctx.destination);
+            ctx.__devntomMasterGain = mg;
+            masterGains.push(mg);
+            activeContexts.push(ctx);
+          } catch (e) {}
+          return ctx;
+        };
+        WrappedAC.prototype = NativeAC.prototype;
+        window.AudioContext = WrappedAC;
+        if (window.webkitAudioContext) window.webkitAudioContext = WrappedAC;
+      }
+
+      var NativeAudio = window.Audio;
+      if (NativeAudio) {
+        window.Audio = function(src) {
+          var a = src !== undefined ? new NativeAudio(src) : new NativeAudio();
+          a.muted = !window.__devntomAudioEnabled;
+          mediaRegistry.add(a);
+          return a;
+        };
+        window.Audio.prototype = NativeAudio.prototype;
+      }
+
+      window.__devntomSyncPreviewAudio = function(enabled) {
+        window.__devntomAudioEnabled = !!enabled;
+        masterGains.forEach(function(g) {
+          try { g.gain.value = enabled ? 1 : 0; } catch (e) {}
+        });
+        if (enabled) {
+          activeContexts.forEach(function(ctx) {
+            try { if (ctx.state === "suspended") ctx.resume(); } catch (e) {}
+          });
+        }
+        document.querySelectorAll("audio, video").forEach(function(el) {
+          el.muted = !enabled;
+          mediaRegistry.add(el);
+        });
+        mediaRegistry.forEach(function(el) {
+          try { el.muted = !enabled; } catch (e) {}
+        });
+      };
+
+      document.addEventListener("DOMContentLoaded", function() {
+        window.__devntomSyncPreviewAudio(window.__devntomAudioEnabled);
+      });
     })();
   </script>
 </head>
@@ -272,7 +361,7 @@ export function buildLivePreviewSrcDoc(opts: {
               a.currentTime = ms;
             });
           } catch (e) {}
-          document.querySelectorAll("video").forEach(function(v) {
+          document.querySelectorAll("video, audio").forEach(function(v) {
             try {
               v.pause();
               if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration, tSec);
@@ -290,11 +379,17 @@ export function buildLivePreviewSrcDoc(opts: {
               a.play();
             });
           } catch (e) {}
-          document.querySelectorAll("video").forEach(function(v) {
-            try { v.play(); } catch (e) {}
+          document.querySelectorAll("video, audio").forEach(function(v) {
+            try {
+              v.muted = !window.__devntomAudioEnabled;
+              v.play();
+            } catch (e) {}
           });
         },
-        setProgressVars: syncVars
+        setProgressVars: syncVars,
+        setAudioEnabled: function(enabled) {
+          if (window.__devntomSyncPreviewAudio) window.__devntomSyncPreviewAudio(enabled);
+        }
       };
 
       window.addEventListener("message", function(ev) {
@@ -302,6 +397,7 @@ export function buildLivePreviewSrcDoc(opts: {
         if (ev.data.type === "__devntom_seek") window.__devntomPreviewControl.seek(Number(ev.data.timeSec) || 0);
         if (ev.data.type === "__devntom_play") window.__devntomPreviewControl.play(ev.data.fromSec);
         if (ev.data.type === "__devntom_vars") window.__devntomPreviewControl.setProgressVars(Number(ev.data.timeSec) || 0);
+        if (ev.data.type === "__devntom_audio") window.__devntomPreviewControl.setAudioEnabled(!!ev.data.enabled);
       });
     })();
   </script>
@@ -321,8 +417,9 @@ function utf8ToBase64(str: string): string {
 }
 
 /**
- * Builds deterministic export HTML document with an isolated Virtual Clock that starts
- * right when external CDN scripts finish loading, enabling frame-exact JS + CSS captures.
+ * Builds export sandbox document:
+ * - "virtual": steps JS timers/rAF/animations deterministically (fast offline render, silent)
+ * - "realtime-audio": captures Web Audio API SFX + <audio>/<video>/new Audio into PCM buffers + MediaStream
  */
 export function buildExportSandboxSrcDoc(opts: {
   html: string;
@@ -337,7 +434,9 @@ export function buildExportSandboxSrcDoc(opts: {
   paddingPx: number;
   durationSec: number;
   motion: MotionStyle;
+  mode?: "virtual" | "realtime-audio";
 }): string {
+  const mode = opts.mode ?? "virtual";
   const safeCss = opts.css.replace(/<\/style>/gi, "");
   const safeJs = escapeScriptClose(opts.js);
   const stageStyles = motionStyleTag(
@@ -348,7 +447,6 @@ export function buildExportSandboxSrcDoc(opts: {
     opts.motion,
     opts.durationSec
   );
-
   const encodedJs = utf8ToBase64(safeJs);
 
   return `<!DOCTYPE html>
@@ -375,6 +473,7 @@ export function buildExportSandboxSrcDoc(opts: {
   ${opts.html}
   <script>
     (function() {
+      var mode = "${mode}";
       var durationSec = ${Math.max(0.5, opts.durationSec)};
       var baseEpoch = Date.now();
       var virtualMs = 0;
@@ -394,7 +493,7 @@ export function buildExportSandboxSrcDoc(opts: {
       var nativeRAF = window.requestAnimationFrame.bind(window);
       var nativeCAF = window.cancelAnimationFrame.bind(window);
 
-      function syncTimelineState(ms) {
+      function syncTimelineState(ms, forcePause) {
         var tSec = ms / 1000;
         var p = durationSec > 0 ? Math.max(0, Math.min(1, tSec / durationSec)) : 0;
         window.__VIDEO_DURATION__ = durationSec;
@@ -408,18 +507,169 @@ export function buildExportSandboxSrcDoc(opts: {
           document.body.style.setProperty("--progress", p.toFixed(4));
           document.body.style.setProperty("--time", tSec.toFixed(3) + "s");
         }
-        try {
-          document.getAnimations({ subtree: true }).forEach(function(a) {
-            a.pause();
-            a.currentTime = ms;
-          });
-        } catch (e) {}
-        document.querySelectorAll("video").forEach(function(v) {
+        if (forcePause) {
           try {
-            v.pause();
-            if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration, tSec);
+            document.getAnimations({ subtree: true }).forEach(function(a) {
+              a.pause();
+              a.currentTime = ms;
+            });
           } catch (e) {}
+          document.querySelectorAll("video").forEach(function(v) {
+            try {
+              v.pause();
+              if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration, tSec);
+            } catch (e) {}
+          });
+        }
+      }
+
+      // ---- Audio capture mixer for realtime-audio mode ----
+      var sharedCtx = null;
+      var mixerGain = null;
+      var mediaStreamDest = null;
+      var scriptCollector = null;
+      var leftChunks = [];
+      var rightChunks = [];
+      var totalAudioFrames = 0;
+      var hasAudioSignal = false;
+      var hookedMedia = new WeakSet();
+      var nativeConnect = typeof AudioNode !== "undefined" ? AudioNode.prototype.connect : null;
+
+      function ensureRealtimeAudioPipeline() {
+        if (sharedCtx) return sharedCtx;
+        var NativeAC = window.AudioContext || window.webkitAudioContext;
+        if (!NativeAC) return null;
+        try {
+          sharedCtx = new NativeAC({ sampleRate: 48000 });
+        } catch (e) {
+          try { sharedCtx = new NativeAC(); } catch (err) { return null; }
+        }
+        try {
+          if (sharedCtx.state === "suspended") sharedCtx.resume();
+          mixerGain = sharedCtx.createGain();
+          mixerGain.gain.value = 1;
+          mixerGain.__devntomMixer = true;
+
+          mediaStreamDest = sharedCtx.createMediaStreamDestination();
+          nativeConnect.call(mixerGain, mediaStreamDest);
+
+          // Record raw stereo PCM chunks cleanly while routing silent monitoring to destination
+          if (typeof sharedCtx.createScriptProcessor === "function") {
+            scriptCollector = sharedCtx.createScriptProcessor(4096, 2, 2);
+            scriptCollector.__devntomMixer = true;
+            var silentGain = sharedCtx.createGain();
+            silentGain.gain.value = 0;
+            silentGain.__devntomMixer = true;
+
+            scriptCollector.onaudioprocess = function(ev) {
+              var inL = ev.inputBuffer.getChannelData(0);
+              var inR = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : inL;
+              var copyL = new Float32Array(inL.length);
+              var copyR = new Float32Array(inR.length);
+              copyL.set(inL);
+              copyR.set(inR);
+              if (!hasAudioSignal) {
+                for (var k = 0; k < copyL.length; k += 8) {
+                  if (Math.abs(copyL[k]) > 0.0002 || Math.abs(copyR[k]) > 0.0002) {
+                    hasAudioSignal = true;
+                    break;
+                  }
+                }
+              }
+              leftChunks.push(copyL);
+              rightChunks.push(copyR);
+              totalAudioFrames += copyL.length;
+            };
+
+            nativeConnect.call(mixerGain, scriptCollector);
+            nativeConnect.call(scriptCollector, silentGain);
+            nativeConnect.call(silentGain, sharedCtx.destination);
+          }
+        } catch (err) {
+          console.error("Audio capture setup error:", err);
+        }
+        return sharedCtx;
+      }
+
+      function attachMediaElementToMixer(el) {
+        if (!el || hookedMedia.has(el)) return;
+        var ctx = ensureRealtimeAudioPipeline();
+        if (!ctx || !mixerGain) return;
+        hookedMedia.add(el);
+        try {
+          if (!el.crossOrigin) el.crossOrigin = "anonymous";
+        } catch (e) {}
+        try {
+          el.muted = false;
+          el.volume = 1;
+          var srcNode = ctx.createMediaElementSource(el);
+          nativeConnect.call(srcNode, mixerGain);
+          hasAudioSignal = true;
+        } catch (e) {
+          // Cross-origin without CORS or already routed
+        }
+      }
+
+      function installRealtimeAudioHooks() {
+        var ctx = ensureRealtimeAudioPipeline();
+        var NativeAC = window.AudioContext || window.webkitAudioContext;
+        if (NativeAC && nativeConnect && ctx && mixerGain) {
+          AudioNode.prototype.connect = function(target) {
+            if (target && this && !this.__devntomMixer && target === ctx.destination) {
+              var args = Array.prototype.slice.call(arguments);
+              args[0] = mixerGain;
+              hasAudioSignal = true;
+              return nativeConnect.apply(this, args);
+            }
+            return nativeConnect.apply(this, arguments);
+          };
+
+          var ProxiedAC = function() {
+            var c = ensureRealtimeAudioPipeline();
+            if (c && c.state === "suspended") {
+              try { c.resume(); } catch (e) {}
+            }
+            return c;
+          };
+          ProxiedAC.prototype = NativeAC.prototype;
+          if (ctx) {
+            try { ctx.close = function() { return Promise.resolve(); }; } catch (e) {}
+          }
+          window.AudioContext = ProxiedAC;
+          if (window.webkitAudioContext) window.webkitAudioContext = ProxiedAC;
+        }
+
+        var NativeAudio = window.Audio;
+        if (NativeAudio) {
+          window.Audio = function(src) {
+            var a = src !== undefined ? new NativeAudio() : new NativeAudio();
+            try { a.crossOrigin = "anonymous"; } catch (e) {}
+            if (src !== undefined) a.src = src;
+            attachMediaElementToMixer(a);
+            return a;
+          };
+          window.Audio.prototype = NativeAudio.prototype;
+        }
+
+        document.querySelectorAll("audio, video").forEach(function(el) {
+          attachMediaElementToMixer(el);
         });
+
+        try {
+          var obs = new MutationObserver(function(muts) {
+            muts.forEach(function(m) {
+              m.addedNodes.forEach(function(n) {
+                if (n && n.nodeType === 1) {
+                  if (n.tagName === "AUDIO" || n.tagName === "VIDEO") attachMediaElementToMixer(n);
+                  if (n.querySelectorAll) {
+                    n.querySelectorAll("audio, video").forEach(attachMediaElementToMixer);
+                  }
+                }
+              });
+            });
+          });
+          if (document.body) obs.observe(document.body, { childList: true, subtree: true });
+        } catch (e) {}
       }
 
       function installVirtualClock() {
@@ -427,12 +677,8 @@ export function buildExportSandboxSrcDoc(opts: {
         active = true;
         virtualMs = 0;
 
-        window.performance.now = function() {
-          return virtualMs;
-        };
-        Date.now = function() {
-          return baseEpoch + virtualMs;
-        };
+        window.performance.now = function() { return virtualMs; };
+        Date.now = function() { return baseEpoch + virtualMs; };
         window.requestAnimationFrame = function(cb) {
           var id = nextRafId++;
           rafCallbacks.push({ id: id, cb: cb });
@@ -501,7 +747,43 @@ export function buildExportSandboxSrcDoc(opts: {
 
       window.__devntomExportBridge = {
         bootReady: false,
+        mode: mode,
+        getAudioStream: function() {
+          return mediaStreamDest ? mediaStreamDest.stream : null;
+        },
+        collectPcm: function(targetSec) {
+          var sr = sharedCtx ? sharedCtx.sampleRate : 48000;
+          var targetLen = Math.max(1, Math.round((targetSec || durationSec) * sr));
+          var left = new Float32Array(targetLen);
+          var right = new Float32Array(targetLen);
+          var offset = 0;
+          for (var c = 0; c < leftChunks.length && offset < targetLen; c++) {
+            var lc = leftChunks[c];
+            var rc = rightChunks[c] || lc;
+            var take = Math.min(lc.length, targetLen - offset);
+            left.set(lc.subarray(0, take), offset);
+            right.set(rc.subarray(0, take), offset);
+            offset += take;
+          }
+          try {
+            if (scriptCollector) scriptCollector.disconnect();
+            if (mixerGain) mixerGain.disconnect();
+          } catch (e) {}
+          document.querySelectorAll("audio, video").forEach(function(el) {
+            try { el.pause(); } catch (e) {}
+          });
+          return {
+            sampleRate: sr,
+            left: left,
+            right: right,
+            hasAudioSignal: hasAudioSignal
+          };
+        },
         stepTo: async function(targetMs) {
+          if (mode === "realtime-audio") {
+            syncTimelineState(targetMs, false);
+            return;
+          }
           if (!active) installVirtualClock();
           if (targetMs > virtualMs) {
             var step = 16.6667;
@@ -512,7 +794,7 @@ export function buildExportSandboxSrcDoc(opts: {
           } else {
             runTickSlice(targetMs);
           }
-          syncTimelineState(targetMs);
+          syncTimelineState(targetMs, true);
           try {
             window.dispatchEvent(new CustomEvent("devntom:seek", { detail: { timeSec: targetMs / 1000, progress: window.__VIDEO_PROGRESS__ } }));
           } catch (e) {}
@@ -521,22 +803,33 @@ export function buildExportSandboxSrcDoc(opts: {
           });
         },
         restore: function() {
-          window.performance.now = nativePerfNow;
-          Date.now = nativeDateNow;
-          window.setTimeout = nativeSetTimeout;
-          window.clearTimeout = nativeClearTimeout;
-          window.setInterval = nativeSetInterval;
-          window.clearInterval = nativeClearInterval;
-          window.requestAnimationFrame = nativeRAF;
-          window.cancelAnimationFrame = nativeCAF;
+          if (mode === "virtual") {
+            window.performance.now = nativePerfNow;
+            Date.now = nativeDateNow;
+            window.setTimeout = nativeSetTimeout;
+            window.clearTimeout = nativeClearTimeout;
+            window.setInterval = nativeSetInterval;
+            window.clearInterval = nativeClearInterval;
+            window.requestAnimationFrame = nativeRAF;
+            window.cancelAnimationFrame = nativeCAF;
+          }
         }
       };
 
       window.addEventListener("load", function() {
         if (booted) return;
         booted = true;
-        installVirtualClock();
-        syncTimelineState(0);
+        if (mode === "realtime-audio") {
+          installRealtimeAudioHooks();
+        } else {
+          installVirtualClock();
+          // Silence <audio>/<video> elements during silent virtual export
+          document.querySelectorAll("audio, video").forEach(function(el) {
+            try { el.muted = true; } catch (e) {}
+          });
+        }
+        syncTimelineState(0, mode === "virtual");
+
         var encoded = "${encodedJs}";
         if (encoded) {
           try {
@@ -555,8 +848,18 @@ export function buildExportSandboxSrcDoc(opts: {
           document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
           window.dispatchEvent(new Event("load"));
         } catch (e) {}
-        runTickSlice(0);
-        syncTimelineState(0);
+
+        if (mode === "realtime-audio") {
+          document.querySelectorAll("audio, video").forEach(function(el) {
+            try {
+              attachMediaElementToMixer(el);
+              if (el.autoplay) el.play().catch(function() {});
+            } catch (e) {}
+          });
+        } else {
+          runTickSlice(0);
+          syncTimelineState(0, true);
+        }
         window.__devntomExportBridge.bootReady = true;
       });
     })();
@@ -632,7 +935,6 @@ export async function createLiveIframeCapturer(
             testedFirstFrame = true;
             const checkCtx = shot.getContext("2d");
             if (checkCtx) {
-              // Throws SecurityError on WebKit foreignObject taint or CORS taint
               checkCtx.getImageData(0, 0, 1, 1);
             }
           }
@@ -731,6 +1033,38 @@ export async function pickWebCodecsConfig(
   return null;
 }
 
+export async function pickWebCodecsAudioConfig(sampleRate: number): Promise<{
+  encoderConfig: AudioEncoderConfig;
+  muxerCodec: "aac" | "opus";
+} | null> {
+  if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") {
+    return null;
+  }
+
+  const candidates: Array<{ codec: string; muxerCodec: "aac" | "opus"; bitrate: number }> = [
+    { codec: "mp4a.40.2", muxerCodec: "aac", bitrate: 128_000 },
+    { codec: "opus", muxerCodec: "opus", bitrate: 128_000 },
+  ];
+
+  for (const c of candidates) {
+    const cfg: AudioEncoderConfig = {
+      codec: c.codec,
+      sampleRate,
+      numberOfChannels: 2,
+      bitrate: c.bitrate,
+    };
+    try {
+      const support = await AudioEncoder.isConfigSupported(cfg);
+      if (support.supported && support.config) {
+        return { encoderConfig: support.config, muxerCodec: c.muxerCodec };
+      }
+    } catch {
+      // try next
+    }
+  }
+  return null;
+}
+
 export function pickMediaRecorderMime(prefer: ExportFormat): {
   mime: string;
   ext: string;
@@ -740,11 +1074,14 @@ export function pickMediaRecorderMime(prefer: ExportFormat): {
     return { mime: "", ext: "webm", label: "WebM" };
   }
   const mp4Candidates = [
+    { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4", label: "MP4 (H.264 + AAC)" },
     { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4", label: "MP4 (H.264)" },
     { mime: "video/mp4;codecs=avc1", ext: "mp4", label: "MP4 (H.264)" },
     { mime: "video/mp4", ext: "mp4", label: "MP4" },
   ];
   const webmCandidates = [
+    { mime: "video/webm;codecs=vp9,opus", ext: "webm", label: "WebM (VP9 + Opus)" },
+    { mime: "video/webm;codecs=vp8,opus", ext: "webm", label: "WebM (VP8 + Opus)" },
     { mime: "video/webm;codecs=vp9", ext: "webm", label: "WebM (VP9)" },
     { mime: "video/webm;codecs=vp8", ext: "webm", label: "WebM (VP8)" },
     { mime: "video/webm", ext: "webm", label: "WebM" },

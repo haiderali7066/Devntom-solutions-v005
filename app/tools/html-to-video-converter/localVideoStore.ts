@@ -26,6 +26,7 @@ export type SavedDraftState = {
   bgColor: string;
   paddingPx: number;
   motion: MotionStyle;
+  audioEnabled?: boolean;
 };
 
 export type StoredDeviceVideo = {
@@ -53,10 +54,11 @@ export type StoredDeviceVideo = {
     duration: number;
     formatId: "reels" | "landscape" | "square" | "custom";
     crop: CropRect;
+    audioEnabled?: boolean;
   };
 };
 
-const DRAFT_STORAGE_KEY = "devntom_html_to_video_draft_v1";
+const DRAFT_STORAGE_KEY = "devntom_html_to_video_draft_v2";
 const IDB_NAME = "devntom_html_video_device_store";
 const IDB_VERSION = 1;
 const IDB_STORE = "exports";
