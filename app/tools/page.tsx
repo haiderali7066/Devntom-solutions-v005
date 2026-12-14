@@ -110,10 +110,10 @@ const TOOLS: Tool[] = [
     tags: ["WhatsApp", "wa.me", "QR code"],
   },
   {
-    slug: "html-to-video-converter", name: "HTML to Video Converter", topic: "Planning", icon: Film, visual: "video",
-    summary: "Turn HTML and CSS @keyframes animations into downloadable WebM or MP4 videos right in your browser with live timeline scrubbing.",
-    points: ["16:9, 9:16 Reels, 1:1 Square & 4:5 presets", "FPS, bitrate, backdrop & motion controls", "100% local Canvas + MediaRecorder export"],
-    tags: ["HTML to Video", "WebM / MP4", "Motion"],
+    slug: "html-to-video-converter", name: "HTML to MP4 Video Studio", topic: "Planning", icon: Film, visual: "video",
+    summary: "Convert uploaded .html files and CSS animations into real H.264 MP4 videos right in your browser with mobile-first framing.",
+    points: ["Reels (9:16), Landscape (16:9) & Square (1:1) presets", "Interactive touch & mouse custom viewport cropper", "Local WebCodecs H.264 MP4 + MediaRecorder export"],
+    tags: ["HTML to MP4", "Reels / 16:9", "Custom Crop"],
   },
   {
     slug: "vat-calculator", name: "VAT Calculator", topic: "Tax and invoicing", icon: Percent, visual: "vat",

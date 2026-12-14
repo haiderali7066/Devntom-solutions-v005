@@ -1,56 +1,69 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import HtmlToVideoClient from "./HtmlToVideoClient";
 import ConversionFunnel from "@/components/ConversionFunnel";
 import { SPEAKABLE_SPEC, faqPageNode, toJsonLdScript } from "@/lib/seo-schema";
 
+const studioSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-studio-sans",
+});
+
+const studioMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-studio-mono",
+});
+
 const URL = "https://www.devntomsolutions.com/tools/html-to-video-converter";
 
 export const metadata: Metadata = {
-  title: "HTML to Video Converter – Free Online HTML & CSS Video Maker",
+  title: "HTML to MP4 Video Converter – Reels, Landscape, Square & Custom Crop",
   description:
-    "Convert HTML and CSS animations into downloadable WebM or MP4 videos right in your browser. Includes live canvas preview, timeline scrubber, 16:9/9:16/1:1 presets, FPS, and bitrate controls.",
+    "Convert uploaded .html files and CSS animations into real H.264 MP4 videos right in your browser. Mobile-first studio with Reels (9:16), Landscape (16:9), Square (1:1), and interactive custom cropping.",
   keywords: [
-    "HTML to video converter",
-    "convert HTML CSS to video online",
-    "HTML animation to MP4 WebM",
-    "CSS keyframe video recorder",
+    "HTML to MP4 converter",
+    "convert HTML file to MP4 online",
+    "HTML CSS to Reels video",
+    "CSS keyframe MP4 exporter",
     "browser HTML to video studio",
   ],
   alternates: { canonical: URL },
   openGraph: {
-    title: "HTML to Video Converter – Free Online HTML & CSS Video Maker | Devntom Solutions",
+    title: "HTML to MP4 Video Converter | Devntom Solutions",
     description:
-      "Turn HTML markup and CSS @keyframes into 1080p, Reels (9:16), or Square videos locally in your browser with zero uploads.",
+      "Turn uploaded .html pages and CSS @keyframes into H.264 MP4 videos for Reels (9:16), Landscape (16:9), Square (1:1), or custom cropped frames locally in your browser.",
     url: URL,
     siteName: "Devntom Solutions",
     type: "website",
-    images: [{ url: "/og-tools.png", width: 1200, height: 630, alt: "Devntom Solutions HTML to Video Converter" }],
+    images: [{ url: "/og-tools.png", width: 1200, height: 630, alt: "Devntom Solutions HTML to MP4 Video Studio" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "HTML to Video Converter | Devntom Solutions",
-    description: "Preview and export HTML & CSS animations as downloadable WebM or MP4 video with full studio settings.",
+    title: "HTML to MP4 Video Studio | Devntom Solutions",
+    description: "Convert .html files and CSS animations into downloadable H.264 MP4 video with Reels, Landscape, Square, and Custom Crop.",
     images: ["/og-tools.png"],
   },
 };
 
 const faqs = [
   {
-    q: "How does this HTML to Video converter render animations without uploading files?",
-    a: "Your HTML and CSS are normalized into strict XHTML inside an SVG foreignObject, drawn frame-by-frame onto an offscreen HTML5 Canvas at your selected FPS, and encoded locally with the browser's MediaRecorder API. No markup or video leaves your device.",
+    q: "How does this tool export a real MP4 file from HTML in the browser?",
+    a: "It rasterizes each animation frame of your HTML and CSS onto an HTML5 Canvas and encodes frames locally using WebCodecs (H.264/AVC) muxed into a fast-start MP4 container—with automatic MediaRecorder fallback if an older browser lacks WebCodecs.",
   },
   {
-    q: "Which animation styles can I capture in my exported video?",
-    a: "The studio automatically scrubs standard CSS @keyframes animations (using exact timeline timestamps) and injects --progress (0 to 1) and --time CSS custom properties, plus optional studio fade, zoom, or slide-up motion wrappers.",
+    q: "Can I upload a complete .html file and crop it for Reels or Square?",
+    a: "Yes. Drop or upload any .html file, keep the HTML Layout Viewport set to Desktop 1920×1080 if your design was built for widescreen, select Reels (9:16), Square (1:1), or Custom Crop, and drag the crop frame over the area you want to export.",
   },
   {
-    q: "Does it export MP4 or WebM video files?",
-    a: "Chrome, Edge, and Firefox natively encode high-efficiency WebM (VP9 or VP8) and support H.264 MP4 where hardware-enabled, while Safari exports native MP4. Select Auto Best to pick the cleanest supported codec for your browser.",
+    q: "Which video sizes and frame rates are included?",
+    a: "Three primary presets—Reels (1080×1920 · 9:16), Landscape (1920×1080 or 1280×720 · 16:9), and Square (1080×1080 · 1:1)—plus custom pixel dimensions up to 2560px at 24, 30, or 60 FPS.",
   },
   {
-    q: "Why do external third-party image URLs fail inside HTML-to-Canvas capture?",
-    a: "Browser security blocks Canvas pixels from SVG foreignObject when referencing external assets without CORS headers or inline data URIs. For reliable exports, style visuals with CSS gradients, inline SVGs, system typography, or inline base64 data URIs.",
+    q: "Why might external third-party images inside an uploaded HTML file be skipped?",
+    a: "Browsers restrict Canvas pixel export for external images without CORS headers. The converter fetches CORS-enabled assets automatically as data URIs and safely bypasses blocked third-party URLs so MP4 encoding completes cleanly.",
   },
 ];
 
@@ -60,16 +73,16 @@ const jsonLd = [
     "@type": "WebPage",
     "@id": `${URL}#webpage`,
     url: URL,
-    name: "HTML to Video Converter – Free Online HTML & CSS Video Maker",
+    name: "HTML to MP4 Video Converter – Reels, Landscape, Square & Custom Crop",
     description:
-      "Browser-based HTML and CSS to WebM/MP4 video converter with live preview, timeline scrubbing, aspect-ratio presets, bitrate slider, and studio motion controls.",
+      "Browser-based HTML file and CSS animation to H.264 MP4 converter with mobile-first studio, Reels, Landscape, Square, and custom visual cropping.",
     speakable: SPEAKABLE_SPEC,
     isPartOf: { "@id": "https://www.devntomsolutions.com/#website" },
   },
   {
     "@context": "https://schema.org",
     "@type": "WebApplication",
-    name: "HTML to Video Converter",
+    name: "HTML to MP4 Video Studio",
     url: URL,
     applicationCategory: "MultimediaApplication",
     operatingSystem: "Any",
@@ -90,86 +103,103 @@ const jsonLd = [
 
 export default function Page() {
   return (
-    <main id="main" className="bg-white text-slate-900">
+    <main
+      id="main"
+      className={`${studioSans.variable} ${studioMono.variable} bg-white font-[family-name:var(--font-studio-sans)] text-slate-900 [&_code]:font-[family-name:var(--font-studio-mono)] [&_.font-mono]:font-[family-name:var(--font-studio-mono)]`}
+    >
       {jsonLd.map((d, i) => (
         <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: toJsonLdScript(d) }} />
       ))}
 
-      <section className="bg-[#05070F] px-5 pb-20 pt-32 text-white">
+      <section className="bg-[#050912] px-4 pb-14 pt-24 text-white sm:px-6 lg:pb-20 lg:pt-28">
         <div className="mx-auto max-w-6xl">
-          <nav aria-label="Breadcrumb" className="mb-6 text-sm text-slate-400">
-            <Link href="/" className="hover:text-sky-400">Home</Link> /{" "}
-            <Link href="/tools" className="hover:text-sky-400">Tools</Link> /{" "}
-            <span className="text-slate-200">HTML to Video Converter</span>
+          <nav aria-label="Breadcrumb" className="mb-4 text-xs text-slate-400 sm:text-sm">
+            <Link href="/" className="hover:text-sky-400">Home</Link>
+            <span className="mx-2" aria-hidden="true">/</span>
+            <Link href="/tools" className="hover:text-sky-400">Tools</Link>
+            <span className="mx-2" aria-hidden="true">/</span>
+            <span className="text-slate-200">HTML to MP4 Studio</span>
           </nav>
-          <h1 className="max-w-3xl text-4xl font-black tracking-[-0.03em] sm:text-6xl">
-            HTML to Video <span className="text-sky-400">Studio</span>
-          </h1>
-          <p className="mt-5 max-w-2xl text-lg text-slate-300">
-            Write or upload HTML and CSS, preview frame-accurate animations on a live timeline, adjust aspect ratio, FPS, bitrate, and motion wrappers, and download ready-to-publish video straight from your browser.
-          </p>
-          <div className="mt-10">
+
+          <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+            <h1 className="max-w-2xl text-balance text-3xl font-extrabold tracking-[-0.03em] sm:text-5xl">
+              HTML to MP4 <span className="text-sky-400">Video Studio</span>
+            </h1>
+            <p className="max-w-md text-sm leading-relaxed text-slate-300">
+              Upload any <code className="text-sky-300">.html</code> file or CSS animation, switch between Reels, Landscape, Square, or Custom Crop, and export H.264 MP4 locally.
+            </p>
+          </div>
+
+          <div className="mt-6 sm:mt-8">
             <HtmlToVideoClient />
           </div>
         </div>
       </section>
 
-      <section className="mx-auto max-w-4xl px-5 py-16">
-        <h2 className="text-3xl font-black tracking-tight">How CSS animations &amp; <code className="rounded bg-slate-100 px-2 py-0.5 text-2xl font-bold text-[#0047AB]">--progress</code> map to video frames</h2>
+      <section className="mx-auto max-w-5xl px-5 py-14 sm:py-16">
+        <h2 className="text-balance text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+          Built for Reels, Landscape, Square, and custom-cropped HTML exports
+        </h2>
         <div className="mt-6 grid gap-5 sm:grid-cols-3">
           {[
             [
-              "1. Scrubbed CSS @keyframes",
-              "Any element using CSS animation names gets paused and offset at negative exact seconds per frame, keeping entrances and loops deterministic across 24, 30, or 60 FPS exports.",
+              "01. H.264 MP4 encoding",
+              "Uses WebCodecs VideoEncoder and fast-start MP4 muxing right inside your browser so downloaded videos play cleanly across iOS, Android, social apps, and desktop players.",
             ],
             [
-              "2. Dynamic --progress variable",
-              "Use calc(var(--progress, 0.5) * 100%) in widths, transforms, or gradients to drive progress bars, counters, or wipes that finish smoothly at your chosen video duration.",
+              "02. Drag-and-drop .html parsing",
+              "Preserves body background styles, document classes, embedded <style> sheets, and scrubbed @keyframes animations plus --progress timing variables.",
             ],
             [
-              "3. Safe-area & motion layers",
-              "Toggle the 8% safe-area grid when formatting 9:16 Reels or 4:5 social cards, and layer optional fade, slide-up, or Ken Burns zoom motion without editing your core template.",
+              "03. Interactive viewport crop",
+              "Render wide desktop HTML pages at 1920×1080 and visually drag or resize a touch-ready crop box to frame 9:16 Reels, 1:1 Square, or custom pixel crops.",
             ],
           ].map(([t, d]) => (
             <div key={t} className="rounded-2xl border border-slate-200 p-6">
-              <h3 className="text-lg font-bold text-slate-900">{t}</h3>
+              <h3 className="text-base font-bold text-slate-900">{t}</h3>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">{d}</p>
             </div>
           ))}
         </div>
 
-        <div className="mt-12 overflow-hidden rounded-2xl border border-slate-200">
+        <div className="mt-10 overflow-hidden rounded-2xl border border-slate-200">
           <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
-            <h3 className="text-lg font-bold text-slate-900">Recommended Export Presets by Channel</h3>
+            <h3 className="text-base font-bold text-slate-900">Export Size &amp; Bitrate Presets</h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-white text-xs uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-6 py-3.5 font-semibold">Channel</th>
-                  <th className="px-6 py-3.5 font-semibold">Resolution</th>
-                  <th className="px-6 py-3.5 font-semibold">FPS</th>
-                  <th className="px-6 py-3.5 font-semibold">Bitrate</th>
+                  <th className="px-6 py-3.5 font-semibold">Format</th>
+                  <th className="px-6 py-3.5 font-semibold">Dimensions</th>
+                  <th className="px-6 py-3.5 font-semibold">Aspect</th>
+                  <th className="px-6 py-3.5 font-semibold">Target Bitrate</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white text-slate-700">
                 <tr>
-                  <td className="px-6 py-3.5 font-medium text-slate-900">Website Hero / YouTube</td>
-                  <td className="px-6 py-3.5 font-mono tabular-nums">1920×1080 (16:9)</td>
-                  <td className="px-6 py-3.5 font-mono tabular-nums">30–60 fps</td>
+                  <td className="px-6 py-3.5 font-medium text-slate-900">Reels / TikTok / Shorts</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">1080×1920</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">9:16</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">8–10 Mbps</td>
+                </tr>
+                <tr>
+                  <td className="px-6 py-3.5 font-medium text-slate-900">Landscape / YouTube / Web</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">1920×1080 / 1280×720</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">16:9</td>
                   <td className="px-6 py-3.5 font-mono tabular-nums">8–12 Mbps</td>
                 </tr>
                 <tr>
-                  <td className="px-6 py-3.5 font-medium text-slate-900">Reels / TikTok / Shorts</td>
-                  <td className="px-6 py-3.5 font-mono tabular-nums">1080×1920 (9:16)</td>
-                  <td className="px-6 py-3.5 font-mono tabular-nums">30 fps</td>
-                  <td className="px-6 py-3.5 font-mono tabular-nums">6–10 Mbps</td>
+                  <td className="px-6 py-3.5 font-medium text-slate-900">Square Social Feed</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">1080×1080</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">1:1</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">6–8 Mbps</td>
                 </tr>
                 <tr>
-                  <td className="px-6 py-3.5 font-medium text-slate-900">LinkedIn / Instagram Feed</td>
-                  <td className="px-6 py-3.5 font-mono tabular-nums">1080×1350 (4:5) or 1080×1080</td>
-                  <td className="px-6 py-3.5 font-mono tabular-nums">30 fps</td>
-                  <td className="px-6 py-3.5 font-mono tabular-nums">6–8 Mbps</td>
+                  <td className="px-6 py-3.5 font-medium text-slate-900">Custom Crop</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">240–2560 px (even)</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">Any</td>
+                  <td className="px-6 py-3.5 font-mono tabular-nums">2–16 Mbps</td>
                 </tr>
               </tbody>
             </table>
@@ -177,14 +207,14 @@ export default function Page() {
         </div>
       </section>
 
-      <section className="bg-slate-50 px-5 py-16">
+      <section className="bg-slate-50 px-5 py-14 sm:py-16">
         <div className="mx-auto max-w-4xl">
-          <h2 className="text-3xl font-black tracking-tight">HTML to Video converter FAQs</h2>
+          <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">HTML to MP4 studio FAQs</h2>
           <div className="mt-6 space-y-3">
             {faqs.map((f) => (
               <details key={f.q} className="group rounded-2xl border border-slate-200 bg-white p-5">
                 <summary className="cursor-pointer list-none font-bold text-slate-900">{f.q}</summary>
-                <p className="mt-3 leading-relaxed text-slate-600">{f.a}</p>
+                <p className="mt-3 text-sm leading-relaxed text-slate-600">{f.a}</p>
               </details>
             ))}
           </div>
