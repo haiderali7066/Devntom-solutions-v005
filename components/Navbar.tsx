@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -9,16 +10,19 @@ import {
   useState,
   type ComponentType,
 } from "react";
-import { Poppins, Roboto } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import {
   ArrowRight,
   ArrowUpRight,
   Bot,
+  Briefcase,
+  BookOpen,
+  Building2,
   ChevronDown,
   Code2,
   Factory,
-  GraduationCap,
   Globe,
+  GraduationCap,
   HeartPulse,
   Info,
   Landmark,
@@ -33,21 +37,13 @@ import {
   Truck,
   UtensilsCrossed,
   X,
-  Briefcase,
-  BookOpen,
-  Wrench,
   Zap,
 } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa6";
 
-const pop = Poppins({
+const headerFont = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["300", "400", "600", "700"],
-  display: "swap",
-});
-const rob = Roboto({
-  subsets: ["latin"],
-  weight: ["300", "400", "500"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
@@ -57,10 +53,12 @@ type Icon = ComponentType<{
   className?: string;
   "aria-hidden"?: boolean;
 }>;
-type Item = { icon: Icon; name: string; href: string; desc: string };
-type Menu = {
+
+type MenuItem = { icon: Icon; name: string; href: string; desc: string };
+
+type MenuConfig = {
   label: string;
-  items: Item[];
+  items: MenuItem[];
   feature: {
     eyebrow: string;
     title: string;
@@ -70,7 +68,7 @@ type Menu = {
   };
 };
 
-const MENUS: Record<string, Menu> = {
+const MENUS: Record<string, MenuConfig> = {
   services: {
     label: "Services",
     items: [
@@ -78,51 +76,51 @@ const MENUS: Record<string, Menu> = {
         icon: Globe,
         name: "Website Development",
         href: "/services/website-development",
-        desc: "Fast, SEO-ready sites on Next.js and React.",
+        desc: "Fast, SEO-ready websites built on Next.js and React.",
       },
       {
         icon: Code2,
         name: "Custom Software",
         href: "/services/custom-software-development",
-        desc: "Web apps, SaaS, CRM and ERP systems.",
+        desc: "Tailored web applications, SaaS platforms, CRM and ERP.",
       },
       {
         icon: Smartphone,
         name: "Mobile Apps",
         href: "/services/mobile-app-development",
-        desc: "Native and cross-platform apps.",
+        desc: "Native iOS, Android, Flutter and React Native builds.",
       },
       {
         icon: Bot,
         name: "AI Automation",
         href: "/services/ai-automation",
-        desc: "Workflows that remove repetitive work.",
+        desc: "Automated workflows that cut manual operational overhead.",
       },
       {
         icon: Megaphone,
         name: "Digital Marketing",
         href: "/services/digital-marketing",
-        desc: "Data-driven campaigns that convert.",
+        desc: "Targeted acquisition funnels engineered for measurable ROI.",
       },
       {
         icon: PenTool,
         name: "UI/UX Design",
         href: "/services/ui-ux-design",
-        desc: "Interfaces people understand instantly.",
+        desc: "Clean product interfaces users understand immediately.",
       },
       {
         icon: Search,
         name: "SEO",
         href: "/services/seo-optimization",
-        desc: "Technical and content search growth.",
+        desc: "Technical, local and content search architecture.",
       },
     ],
     feature: {
-      eyebrow: "Start here",
-      title: "Not sure what you need?",
-      text: "Tell us your goal. We will recommend the right mix of services and send a clear plan.",
+      eyebrow: "Discovery",
+      title: "Not sure where to start?",
+      text: "Share your goals and timeline. We will recommend the right architecture and scope.",
       cta: "Book a free call",
-      href: "/contact",
+      href: "/contact#contact-form",
     },
   },
   industries: {
@@ -132,56 +130,56 @@ const MENUS: Record<string, Menu> = {
         icon: HeartPulse,
         name: "Healthcare",
         href: "/industries/healthcare",
-        desc: "Booking, patient portals and clinic SaaS.",
+        desc: "Bookings, patient portals and clinic management systems.",
       },
       {
         icon: Landmark,
-        name: "Fintech and finance",
+        name: "Fintech & Finance",
         href: "/industries/finance-and-fintech",
-        desc: "Dashboards, payments and reporting.",
+        desc: "Reporting dashboards, payments and compliance tools.",
       },
       {
         icon: Truck,
         name: "Logistics",
         href: "/industries/logistics-and-operations",
-        desc: "Tracking, inventory and dispatch.",
+        desc: "Live tracking, dispatch and warehouse inventory.",
       },
       {
         icon: ShoppingCart,
-        name: "E-commerce and retail",
+        name: "E-Commerce & Retail",
         href: "/industries/retail-and-ecommerce",
-        desc: "Stores, catalogues, POS and ERP.",
+        desc: "High-speed storefronts, catalogues, POS and ERP.",
       },
       {
         icon: GraduationCap,
         name: "Education",
         href: "/industries/education",
-        desc: "Learning platforms and admissions tools.",
+        desc: "Learning portals, student CRMs and admissions systems.",
       },
       {
         icon: UtensilsCrossed,
-        name: "Hospitality and travel",
+        name: "Hospitality & Travel",
         href: "/industries/hospitality-and-travel",
-        desc: "Bookings, reservations and travel CRM.",
+        desc: "Direct booking engines, reservations and guest CRM.",
       },
       {
         icon: Factory,
-        name: "Manufacturing and exports",
+        name: "Manufacturing & Exports",
         href: "/industries/manufacturing-and-exports",
-        desc: "OEM catalogues, MOQs and export RFQs.",
+        desc: "OEM product catalogues, MOQs and export RFQ portals.",
       },
       {
         icon: Zap,
-        name: "Energy and field services",
+        name: "Energy & Field Services",
         href: "/industries/energy-and-field-services",
-        desc: "Solar quoting, dispatch and service portals.",
+        desc: "Solar quoting, technician dispatch and service tracking.",
       },
     ],
     feature: {
-      eyebrow: "Your sector",
-      title: "Built around how you work",
-      text: "Explore all 12 industry playbooks shaped by our live portfolio.",
-      cta: "Explore all 12 industries",
+      eyebrow: "Sectors",
+      title: "Engineered around your operations",
+      text: "Explore all 12 industry playbooks shaped by our production client builds.",
+      cta: "Explore all industries",
       href: "/industries",
     },
   },
@@ -190,56 +188,62 @@ const MENUS: Record<string, Menu> = {
     items: [
       {
         icon: Info,
-        name: "About us",
+        name: "About Us",
         href: "/about",
-        desc: "Our mission, values and regional hubs.",
+        desc: "Our engineering team, delivery model and global hubs.",
       },
       {
         icon: Layers,
-        name: "All services",
+        name: "All Services",
         href: "/services",
-        desc: "Web, software, mobile, AI and SEO.",
+        desc: "Full overview of web, software, mobile, AI and SEO.",
       },
       {
         icon: Briefcase,
         name: "Projects",
         href: "/projects",
-        desc: "22 live client builds and SaaS systems.",
+        desc: "22 production builds, SaaS apps and business platforms.",
+      },
+      {
+        icon: Building2,
+        name: "Industries",
+        href: "/industries",
+        desc: "Tailored digital systems across 12 business sectors.",
       },
       {
         icon: BookOpen,
         name: "Blog",
         href: "/blog",
-        desc: "Guides on websites, software and SEO.",
-      },
-      {
-        icon: Wrench,
-        name: "Free Tools",
-        href: "/tools",
-        desc: "SEO, VAT, ZATCA QR, ROI & cost tools.",
+        desc: "Engineering guides on Next.js, custom software and SEO.",
       },
       {
         icon: Mail,
         name: "Contact",
         href: "/contact",
-        desc: "Talk to us about your project.",
+        desc: "Start a conversation about your next build.",
       },
     ],
     feature: {
       eyebrow: "Global delivery",
       title: "Three hubs, one team",
-      text: "Local understanding in South Asia, the Middle East and Europe.",
+      text: "Direct engineering partnership across South Asia, the Middle East and the UK.",
       cta: "Meet the team",
       href: "/about",
     },
   },
 };
-const KEYS = Object.keys(MENUS);
 
-const css = `
-@keyframes mi{from{opacity:0;transform:translateY(10px)}}
-.mi{animation:mi .5s cubic-bezier(.16,1,.3,1) both}
-@media (prefers-reduced-motion:reduce){.mi{animation:none}}
+const MENU_KEYS = Object.keys(MENUS);
+
+const megaCss = `
+@keyframes megaItemIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.mega-item { animation: megaItemIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .mega-item { animation: none; }
+}
 `;
 
 export default function Navbar() {
@@ -248,10 +252,9 @@ export default function Navbar() {
   const [open, setOpen] = useState<string | null>(null);
   const [mob, setMob] = useState(false);
   const [mobSec, setMobSec] = useState<string | null>("services");
-  const [hidden, setHidden] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const head = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
 
   if (prevPath !== path) {
     setPrevPath(path);
@@ -263,39 +266,40 @@ export default function Navbar() {
     setOpen(null);
     setMob(false);
   }, []);
-  const enter = (k: string) => {
+
+  const enterMenu = (k: string) => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setOpen(k), 90);
+    timer.current = setTimeout(() => setOpen(k), 75);
   };
-  const leave = () => {
+
+  const leaveMenu = () => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setOpen(null), 160);
+    timer.current = setTimeout(() => setOpen(null), 150);
   };
 
   useEffect(() => {
-    let last = scrollY;
-    const f = () => {
-      const y = scrollY;
-      setScrolled(y > 12);
-      setHidden(y > last && y > 160);
-      last = y;
+    const onScroll = () => {
+      setScrolled(window.scrollY > 12);
     };
-    f();
-    addEventListener("scroll", f, { passive: true });
-    return () => removeEventListener("scroll", f);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
-    const down = (e: PointerEvent) => {
-      if (head.current && !head.current.contains(e.target as Node))
-        setOpen(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
     };
-    addEventListener("keydown", key);
-    addEventListener("pointerdown", down);
+    const onPointerDown = (e: PointerEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setOpen(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
     return () => {
-      removeEventListener("keydown", key);
-      removeEventListener("pointerdown", down);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
     };
   }, [close]);
 
@@ -306,112 +310,138 @@ export default function Navbar() {
     };
   }, [mob]);
 
-  const menu = open ? MENUS[open] : null;
-  const active = (href: string) =>
+  const activeMenu = open ? MENUS[open] : null;
+  const isActive = (href: string) =>
     path === href || (href !== "/" && path.startsWith(href));
-  const link = `rounded-full px-4 py-2 text-[15px] transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4FF]`;
 
   return (
     <>
-      <style>{css}</style>
+      <style>{megaCss}</style>
+
       {open && (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-[54] bg-black/50 backdrop-blur-[2px] transition-opacity"
+          className="fixed inset-0 z-[54] bg-black/50 backdrop-blur-[2px] transition-opacity duration-200"
           onClick={() => setOpen(null)}
         />
       )}
+
       <header
-        ref={head}
-        onMouseLeave={leave}
-        className={`${rob.className} fixed inset-x-0 top-0 z-[55] border-b text-white transition-[transform,background-color,border-color] duration-500 ease-[cubic-bezier(.22,1,.36,1)] ${hidden && !open && !mob ? "-translate-y-full" : "translate-y-0"} ${scrolled || open ? "border-white/10 bg-[#050E1F]/90 backdrop-blur-xl" : "border-transparent bg-[#050E1F]/40 backdrop-blur-md"}`}
+        ref={headerRef}
+        onMouseLeave={leaveMenu}
+        className={`${headerFont.className} fixed inset-x-0 top-0 z-[55] border-b text-white transition-[background-color,border-color,box-shadow] duration-200 ${
+          scrolled || open || mob
+            ? "border-white/12 bg-[#050E1F]/95 shadow-[0_10px_32px_rgba(2,5,11,0.38)] backdrop-blur-xl"
+            : "border-white/[0.08] bg-[#050E1F]/80 backdrop-blur-md"
+        }`}
       >
         <nav
-          aria-label="Main"
-          className="mx-auto flex h-[72px] w-full max-w-[1400px] items-center justify-between px-6 md:px-12"
+          aria-label="Main navigation"
+          className="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between gap-8 px-4 sm:px-6 lg:h-[72px] lg:px-12"
         >
-         <Link
-  href="/"
-  aria-label="Devntom Solutions home"
-  className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4FF]"
-  onClick={close}
->
-  {/* Logo */}
-  <div className="flex h-[30px] w-[30px] shrink-0 items-center justify-center">
-    <img
-      src="/sign.png"
-      alt=""
-      width={30}
-      height={30}
-      className="h-[30px] w-[30px] object-contain"
-    />
-  </div>
+          {/* Zone 1: Brand Wordmark */}
+          <Link
+            href="/"
+            aria-label="Devntom Solutions home"
+            onClick={close}
+            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
+          >
+            <Image
+              src="/sign.png"
+              alt=""
+              width={28}
+              height={28}
+              priority
+              className="h-7 w-7 shrink-0 object-contain"
+            />
+            <span className="text-[17px] font-semibold tracking-[-0.02em] text-white sm:text-lg">
+              Devntom{" "}
+              <span className="font-normal text-[#93C5FD]">Solutions</span>
+            </span>
+          </Link>
 
-  {/* Keep name exactly as it is */}
-  <span
-    className={`${pop.className} text-lg font-semibold tracking-[-0.02em]`}
-  >
-    Devntom
-    <span className="ml-1 font-light text-[#93C5FD]">
-      Solutions
-    </span>
-  </span>
-</Link>
-          <ul className="hidden items-center gap-1 text-white/80 lg:flex">
-            {KEYS.map((k) => (
-              <li key={k} onMouseEnter={() => enter(k)}>
-                <button
-                  type="button"
-                  aria-expanded={open === k}
-                  aria-controls={`mega-${k}`}
-                  onClick={() => setOpen(open === k ? null : k)}
-                  className={`${link} inline-flex items-center gap-1.5 ${open === k ? "bg-white/10 text-white" : ""}`}
-                >
-                  {MENUS[k].label}
-                  <ChevronDown
-                    size={15}
-                    className={`transition-transform duration-300 ${open === k ? "rotate-180" : ""}`}
-                    aria-hidden={true}
-                  />
-                </button>
-              </li>
-            ))}
+          {/* Zone 2: Clean Single-Line Nav Links (5 concise top-level items) */}
+          <ul className="hidden items-center gap-7 text-sm font-medium text-slate-200 lg:flex">
+            {MENU_KEYS.map((k) => {
+              const expanded = open === k;
+              return (
+                <li key={k} onMouseEnter={() => enterMenu(k)} className="shrink-0">
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-controls={`mega-${k}`}
+                    onClick={() => setOpen(expanded ? null : k)}
+                    className={`group inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap shrink-0 py-1 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] ${
+                      expanded ? "text-white" : "text-slate-200 hover:text-white"
+                    }`}
+                  >
+                    <span
+                      className={`relative py-1 after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:origin-left after:bg-[#38BDF8] after:transition-transform after:duration-200 ${
+                        expanded ? "after:scale-x-100" : "after:scale-x-0 group-hover:after:scale-x-100"
+                      }`}
+                    >
+                      {MENUS[k].label}
+                    </span>
+                    <ChevronDown
+                      size={14}
+                      className={`transition-transform duration-200 ${
+                        expanded ? "rotate-180 text-[#38BDF8]" : "text-slate-400"
+                      }`}
+                      aria-hidden={true}
+                    />
+                  </button>
+                </li>
+              );
+            })}
+
             {[
               ["Projects", "/projects"],
-              ["Tools", "/tools"],
               ["Blog", "/blog"],
-            ].map(([l, h]) => (
-              <li key={h} onMouseEnter={() => setOpen(null)}>
-                <Link
-                  href={h}
-                  aria-current={active(h) ? "page" : undefined}
-                  className={`${link} ${active(h) ? "text-white" : ""}`}
-                >
-                  {l}
-                </Link>
-              </li>
-            ))}
+            ].map(([label, href]) => {
+              const current = isActive(href);
+              return (
+                <li key={href} onMouseEnter={() => setOpen(null)} className="shrink-0">
+                  <Link
+                    href={href}
+                    aria-current={current ? "page" : undefined}
+                    className={`group relative inline-flex min-h-[40px] items-center whitespace-nowrap shrink-0 py-1 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] ${
+                      current ? "text-white" : "text-slate-200 hover:text-white"
+                    }`}
+                  >
+                    <span
+                      className={`relative py-1 after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:origin-left after:bg-[#38BDF8] after:transition-transform after:duration-200 ${
+                        current ? "after:scale-x-100" : "after:scale-x-0 group-hover:after:scale-x-100"
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
 
-          <div className="flex items-center gap-3">
+          {/* Zone 3: Single Primary Action + Mobile Drawer Toggle */}
+          <div className="flex shrink-0 items-center gap-2.5">
             <Link
               href="/contact#contact-form"
-              className="group hidden items-center gap-2 rounded-[4px] bg-white px-5 py-2.5 text-sm font-medium text-[#0B1F3B] transition-colors duration-300 hover:bg-[#007BFF] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4FF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050E1F] sm:inline-flex"
+              className="group hidden min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-[#0B1F3B] transition-colors duration-200 hover:bg-[#007BFF] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050E1F] sm:inline-flex"
             >
-              Book a call{" "}
+              Book a call
               <ArrowUpRight
-                size={16}
-                className="transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                size={15}
+                className="transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
                 aria-hidden={true}
               />
             </Link>
+
             <button
               type="button"
-              onClick={() => setMob(!mob)}
+              onClick={() => setMob((v) => !v)}
               aria-expanded={mob}
               aria-controls="mobile-menu"
               aria-label={mob ? "Close menu" : "Open menu"}
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4FF] lg:hidden"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] lg:hidden"
             >
               {mob ? (
                 <X size={20} aria-hidden={true} />
@@ -422,86 +452,82 @@ export default function Navbar() {
           </div>
         </nav>
 
-        {/* MEGA PANEL (desktop) */}
-        {menu && open && (
+        {/* Desktop Mega Panel */}
+        {activeMenu && open && (
           <div
             id={`mega-${open}`}
             key={open}
-            className="hidden border-t border-white/10 lg:block"
+            className="hidden border-t border-white/10 bg-[#050E1F]/98 lg:block"
             onMouseEnter={() => clearTimeout(timer.current)}
           >
-            <div className="mx-auto grid w-full max-w-[1400px] grid-cols-12 gap-10 px-6 py-10 md:px-12">
-              <ul
-                className={`col-span-8 grid gap-x-4 gap-y-1 ${menu.items.length > 5 ? "grid-cols-2" : "grid-cols-2"}`}
-              >
-                {menu.items.map((it, i) => (
+            <div className="mx-auto grid w-full max-w-[1400px] grid-cols-12 gap-8 px-12 py-8">
+              <ul className="col-span-8 grid grid-cols-2 gap-x-4 gap-y-1.5">
+                {activeMenu.items.map((item, idx) => (
                   <li
-                    key={it.name}
-                    className="mi"
-                    style={{ animationDelay: `${i * 45}ms` }}
+                    key={item.name}
+                    className="mega-item"
+                    style={{ animationDelay: `${idx * 35}ms` }}
                   >
                     <Link
-                      href={it.href}
+                      href={item.href}
                       onClick={close}
-                      className="group flex gap-4 rounded-[6px] p-4 transition-colors hover:bg-white/[.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4FF]"
+                      className="group flex gap-3.5 rounded-lg p-3.5 transition-colors hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
                     >
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[6px] border border-[#00B4FF]/20 bg-[#007BFF]/10 text-[#38BDF8] transition-colors duration-300 group-hover:border-[#00B4FF]/50 group-hover:bg-[#007BFF]/25">
-                        <it.icon
-                          size={21}
-                          strokeWidth={1.7}
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0B1F3B] text-[#38BDF8] transition-colors group-hover:border-[#38BDF8]/40 group-hover:bg-[#007BFF]/20">
+                        <item.icon
+                          size={19}
+                          strokeWidth={1.8}
                           aria-hidden={true}
                         />
                       </span>
                       <span className="min-w-0">
-                        <span
-                          className={`${pop.className} flex items-center gap-1.5 font-semibold`}
-                        >
-                          {it.name}
+                        <span className="flex items-center gap-1.5 text-sm font-semibold text-white">
+                          {item.name}
                           <ArrowUpRight
-                            size={15}
-                            className="-translate-x-1 text-[#38BDF8] opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100"
+                            size={14}
+                            className="-translate-x-1 text-[#38BDF8] opacity-0 transition-all duration-150 group-hover:translate-x-0 group-hover:opacity-100"
                             aria-hidden={true}
                           />
                         </span>
-                        <span className="mt-1 block text-sm font-light leading-relaxed text-[#B8C9DE]">
-                          {it.desc}
+                        <span className="mt-0.5 block text-xs leading-relaxed text-slate-300">
+                          {item.desc}
                         </span>
                       </span>
                     </Link>
                   </li>
                 ))}
               </ul>
+
               <div
-                className="mi relative col-span-4 overflow-hidden rounded-[10px] border border-[#00B4FF]/25 p-8"
+                className="mega-item col-span-4 flex flex-col justify-between rounded-xl border border-[#38BDF8]/25 p-7"
                 style={{
-                  background: "linear-gradient(145deg,#0A3F9E,#006BFF)",
-                  animationDelay: "120ms",
+                  background: "linear-gradient(150deg, #0A2E6E 0%, #0057CC 100%)",
+                  animationDelay: "80ms",
                 }}
               >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full bg-[#00B4FF]/35 blur-[80px]"
-                />
-                <p className="relative text-[10px] font-semibold uppercase tracking-[0.22em] text-white/60">
-                  {menu.feature.eyebrow}
-                </p>
-                <h3
-                  className={`${pop.className} relative mt-4 text-2xl font-semibold leading-tight tracking-[-0.02em]`}
-                >
-                  {menu.feature.title}
-                </h3>
-                <p className="relative mt-3 text-sm font-light leading-relaxed text-white/75">
-                  {menu.feature.text}
-                </p>
+                <div>
+                  <p className="text-xs font-semibold text-[#93C5FD]">
+                    {activeMenu.feature.eyebrow}
+                  </p>
+                  <h3 className="mt-3 text-xl font-bold leading-snug tracking-tight text-white">
+                    {activeMenu.feature.title}
+                  </h3>
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-200">
+                    {activeMenu.feature.text}
+                  </p>
+                </div>
+
                 <Link
-                  href={menu.feature.href}
+                  href={activeMenu.feature.href}
                   onClick={close}
-                  className="group relative mt-8 inline-flex items-center gap-2 rounded-full bg-white py-2.5 pl-5 pr-2.5 text-sm font-medium text-[#0B1F3B] transition-colors hover:bg-[#050E1F] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="group mt-6 inline-flex min-h-[44px] w-fit items-center gap-2 whitespace-nowrap rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-[#0B1F3B] transition-colors hover:bg-[#050E1F] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 >
-                  {menu.feature.cta}
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#007BFF] text-white transition-transform duration-300 group-hover:translate-x-0.5">
-                    <ArrowRight size={14} aria-hidden={true} />
-                  </span>
+                  {activeMenu.feature.cta}
+                  <ArrowRight
+                    size={15}
+                    className="transition-transform duration-150 group-hover:translate-x-0.5"
+                    aria-hidden={true}
+                  />
                 </Link>
               </div>
             </div>
@@ -509,86 +535,109 @@ export default function Navbar() {
         )}
       </header>
 
-      {/* MOBILE MENU */}
+      {/* Mobile Drawer */}
       <div
         id="mobile-menu"
         data-lenis-prevent
-        className={`${rob.className} fixed inset-0 z-[53] overflow-y-auto bg-[#050E1F] px-6 pb-10 pt-24 text-white transition-[opacity,visibility] duration-500 lg:hidden ${mob ? "visible opacity-100" : "invisible opacity-0"}`}
+        className={`${headerFont.className} fixed inset-x-0 bottom-0 top-16 z-[53] overflow-y-auto bg-[#050E1F] px-5 pb-10 pt-4 text-white transition-[opacity,visibility] duration-200 lg:hidden ${
+          mob ? "visible opacity-100" : "pointer-events-none invisible opacity-0"
+        }`}
       >
         <ul className="divide-y divide-white/10 border-y border-white/10">
-          {KEYS.map((k) => (
-            <li key={k}>
-              <button
-                type="button"
-                aria-expanded={mobSec === k}
-                onClick={() => setMobSec(mobSec === k ? null : k)}
-                className={`${pop.className} flex w-full items-center justify-between py-5 text-xl font-semibold`}
-              >
-                {MENUS[k].label}
-                <ChevronDown
-                  size={20}
-                  className={`transition-transform duration-300 ${mobSec === k ? "rotate-180" : ""}`}
-                  aria-hidden={true}
-                />
-              </button>
-              <div
-                className={`grid transition-[grid-template-rows] duration-500 ${mobSec === k ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
-              >
-                <ul className="overflow-hidden">
-                  {MENUS[k].items.map((it) => (
-                    <li key={it.name}>
-                      <Link
-                        href={it.href}
-                        onClick={close}
-                        tabIndex={mobSec === k ? 0 : -1}
-                        className="flex items-center gap-3 py-3 text-[#CFE2FF]"
-                      >
-                        <it.icon
-                          size={18}
-                          className="text-[#38BDF8]"
-                          aria-hidden={true}
-                        />
-                        {it.name}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </li>
-          ))}
+          {MENU_KEYS.map((k) => {
+            const sectionOpen = mobSec === k;
+            return (
+              <li key={k}>
+                <button
+                  type="button"
+                  aria-expanded={sectionOpen}
+                  onClick={() => setMobSec(sectionOpen ? null : k)}
+                  className="flex min-h-[52px] w-full items-center justify-between py-3.5 text-lg font-semibold text-white"
+                >
+                  <span>{MENUS[k].label}</span>
+                  <ChevronDown
+                    size={18}
+                    className={`transition-transform duration-200 ${
+                      sectionOpen ? "rotate-180 text-[#38BDF8]" : "text-slate-400"
+                    }`}
+                    aria-hidden={true}
+                  />
+                </button>
+                <div
+                  className={`grid transition-[grid-template-rows] duration-200 ${
+                    sectionOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+                  }`}
+                >
+                  <ul className="overflow-hidden pb-2">
+                    {MENUS[k].items.map((item) => (
+                      <li key={item.name}>
+                        <Link
+                          href={item.href}
+                          onClick={close}
+                          tabIndex={sectionOpen ? 0 : -1}
+                          className="flex min-h-[44px] items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-[#CFE2FF] transition-colors hover:bg-white/[0.06] hover:text-white"
+                        >
+                          <item.icon
+                            size={17}
+                            className="shrink-0 text-[#38BDF8]"
+                            aria-hidden={true}
+                          />
+                          <span>{item.name}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </li>
+            );
+          })}
+
           {[
             ["Projects", "/projects"],
-            ["Free Tools", "/tools"],
             ["Blog", "/blog"],
             ["Contact", "/contact"],
-          ].map(([l, h]) => (
-            <li key={h}>
+          ].map(([label, href]) => (
+            <li key={href}>
               <Link
-                href={h}
+                href={href}
                 onClick={close}
-                className={`${pop.className} block py-5 text-xl font-semibold`}
+                className="flex min-h-[52px] items-center justify-between py-3.5 text-lg font-semibold text-white hover:text-[#93C5FD]"
               >
-                {l}
+                <span>{label}</span>
+                <ArrowUpRight size={16} className="text-slate-400" aria-hidden={true} />
               </Link>
             </li>
           ))}
         </ul>
+
         <Link
           href="/contact#contact-form"
           onClick={close}
-          className="mt-8 flex items-center justify-center gap-2 rounded-[4px] bg-white py-4 font-medium text-[#0B1F3B]"
+          className="mt-6 flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-white px-6 text-sm font-semibold text-[#0B1F3B] transition-colors hover:bg-[#007BFF] hover:text-white"
         >
-          Book a call <ArrowUpRight size={18} aria-hidden={true} />
+          Book a call <ArrowUpRight size={17} aria-hidden={true} />
         </Link>
-        <div className="mt-6 flex flex-col items-center gap-2.5 text-sm text-[#93C5FD]">
-          <a href="tel:+923256036838" className="font-medium text-white underline decoration-[#38BDF8] underline-offset-4">
+
+        <div className="mt-6 flex flex-col items-center gap-2 text-sm text-[#93C5FD]">
+          <a
+            href="tel:+923256036838"
+            className="inline-flex min-h-[44px] items-center font-medium text-white underline decoration-[#38BDF8] underline-offset-4"
+          >
             Call +92 325 6036838
           </a>
-          <a href="https://wa.me/923256036838" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 underline decoration-[#34D399] underline-offset-4">
-            <FaWhatsapp size={15} className="text-[#34D399]" aria-hidden="true" />
+          <a
+            href="https://wa.me/923256036838"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[44px] items-center gap-2 underline decoration-[#34D399] underline-offset-4"
+          >
+            <FaWhatsapp size={15} className="text-[#34D399]" aria-hidden={true} />
             WhatsApp +92 325 6036838
           </a>
-          <a href="mailto:info@devntomsolutions.com" className="underline decoration-white/30 underline-offset-4">
+          <a
+            href="mailto:info@devntomsolutions.com"
+            className="inline-flex min-h-[44px] items-center underline decoration-white/30 underline-offset-4"
+          >
             info@devntomsolutions.com
           </a>
         </div>
