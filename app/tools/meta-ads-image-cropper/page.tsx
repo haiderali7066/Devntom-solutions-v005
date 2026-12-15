@@ -77,8 +77,8 @@ const faqs = [
     a: "On Instagram and Facebook Stories/Reels, the top ~14% displays your account handle and progress bars while the bottom ~20% is covered by captions and the Call-to-Action button. Toggling Safe Zones helps you keep headlines and product details clearly visible inside the unobstructed center area.",
   },
   {
-    q: "Can I customize each Meta placement differently and download all 3 together?",
-    a: "Yes. You can adjust zoom, drag-to-pan position, padding, and corner radius independently for 1:1, 4:5, and 9:16 (or click Sync to match them), inspect all three together in Preview All 3 mode, and click All 3 Sizes (.ZIP) to download the ready-to-upload bundle in one tap.",
+    q: "Can I save just one size, all 3 images one by one, or download a ZIP pack?",
+    a: "Yes. Choose JPG, PNG, or WEBP and click Only {Selected} to save a single creative, Save 3 (1 by 1) to download 1:1, 4:5, and 9:16 as separate image files automatically, or Download All 3 Sizes (.ZIP) for a single bundled archive.",
   },
   {
     q: "Should I upload JPG, PNG, or WEBP to Meta Ads Manager?",
@@ -113,7 +113,7 @@ const jsonLd = [
       "3 Meta Ads placements simultaneously: 1:1 (1080×1080), 4:5 (1080×1350), and 9:16 (1080×1920)",
       "Custom Size input (240–4096 px) including 1200×628 Meta Link Ad shortcut",
       "Automatic matching edge color fill, top-to-bottom gradient fill, ambient blur, and extracted palette swatches",
-      "Interactive touch drag-to-pan, Stories/Reels safe-zone guides, Sponsored ad preview, and one-tap ZIP export",
+      "Two-finger pinch-to-zoom, single-finger drag-to-pan, optional Stories/Reels safe-zone guides, and single, 1-by-1, or ZIP export",
     ],
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     publisher: { "@id": "https://www.devntomsolutions.com/#organization" },
@@ -282,11 +282,11 @@ export default function Page() {
               </li>
               <li className="flex gap-2.5">
                 <span className="font-mono text-emerald-600" aria-hidden="true">—</span>
-                <span><strong>Touch-ready mobile workspace:</strong> Separated upload header, big tap targets, pinch-free numeric fields, and drag-on-canvas panning tuned for phones.</span>
+                <span><strong>Touch-ready mobile controls:</strong> Controls sit cleanly above the preview on phones, with two-finger pinch zoom, one-finger drag-to-pan, and zero distortion.</span>
               </li>
               <li className="flex gap-2.5">
                 <span className="font-mono text-emerald-600" aria-hidden="true">—</span>
-                <span><strong>Ad Mockup &amp; Safe Zone toggles:</strong> Double-check Sponsored label alignment and Story CTA overlap before spending a single dollar of ad budget.</span>
+                <span><strong>Flexible 1-by-1 or ZIP saving:</strong> Save only your active crop, export 1:1, 4:5, and 9:16 individually one after another, or grab all three inside a single ZIP.</span>
               </li>
             </ul>
           </div>
