@@ -26,6 +26,7 @@ import {
   FaWhatsapp,
 } from "react-icons/fa6";
 import ContactForm from "@/components/ContactForm";
+import RelatedToolsAndGuides from "../RelatedToolsAndGuides";
 
 const pop = Poppins({
   subsets: ["latin"],
@@ -839,6 +840,12 @@ export default function WebsiteCostCalculatorClient({ geo }: { geo?: ReactNode }
       {/* RANGES TABLE */}
       <section className="py-20 md:py-28" aria-labelledby="rg">
         <div className={wrap}>
+          <div data-aeo-summary="true" className="mb-10 max-w-3xl rounded-[14px] border border-[#CFE2FF] bg-[#F5F9FF] p-6">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#0052CC]">Quick overview</p>
+            <p className="mt-2 text-base leading-relaxed text-[#1F3350]">
+              This Website Cost Calculator models realistic agency project ranges across Pakistan (PKR), Saudi Arabia (SAR), and the United Kingdom (GBP) based on site architecture, page count, design polish, e-commerce or dashboard integrations, and speed targets—with instant PDF export.
+            </p>
+          </div>
           <h2
             id="rg"
             className={`${pop.className} rv t2 max-w-3xl font-extralight text-[#0B1F3B]`}
@@ -1026,6 +1033,17 @@ export default function WebsiteCostCalculatorClient({ geo }: { geo?: ReactNode }
           </div>
         </div>
       </section>
+
+      <RelatedToolsAndGuides
+        tools={[
+          { href: "/tools/roi-break-even-calculator", title: "ROI & Break-Even Calculator", description: "Check how quickly a redesign or custom web app pays back its build budget." },
+          { href: "/tools/invoice-margin-calculator", title: "Margin & Invoice Calculator", description: "Calculate gross margins, discounts, and VAT/GST splits for client quotes." },
+        ]}
+        guides={[
+          { href: "/blog/how-much-does-a-website-cost", title: "How much does a website really cost?", description: "What drives agency pricing and the five questions that expose hidden costs." },
+          { href: "/blog/how-to-brief-a-web-agency", title: "How to brief a web design agency", description: "Write a tight project brief so your first quote matches your final invoice." },
+        ]}
+      />
 
       <div id="contact" className="[&>*:last-child]:mb-0">
         <ContactForm />

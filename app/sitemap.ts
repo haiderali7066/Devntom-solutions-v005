@@ -4,7 +4,7 @@ import { INDUSTRIES_DATA } from "./industries/industries-data";
 import { VAT_COUNTRIES } from "./tools/vat-calculator/vat-countries";
 
 const SITE = "https://www.devntomsolutions.com";
-const UPDATED = "2026-12-12";
+const UPDATED = "2026-12-15";
 
 type Entry = {
   path: string;

@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["**.run.app", "*.run.app", "**.vercel.app", "127.0.0.1", "localhost"],
   experimental: {
     agentFeedback: true,
+    turbopackPluginRuntimeStrategy: "workerThreads",
   },
   cacheComponents: true,
   partialPrefetching: true,

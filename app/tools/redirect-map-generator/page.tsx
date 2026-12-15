@@ -2,15 +2,16 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import RedirectMapClient from './RedirectMapClient';
 import ConversionFunnel from '@/components/ConversionFunnel';
+import RelatedToolsAndGuides from '../RelatedToolsAndGuides';
 import { SPEAKABLE_SPEC, toJsonLdScript } from '@/lib/seo-schema';
 
 const BASE = 'https://www.devntomsolutions.com';
 const URL = `${BASE}/tools/redirect-map-generator`;
 
 export const metadata: Metadata = {
-  title: 'Redirect Map Generator – CSV to Next.js, Nginx & Apache Redirects',
+  title: 'Redirect Map Generator (301 CSV)',
   description:
-    'Free redirect map generator. Paste or upload a CSV of old and new URLs and get Next.js, Vercel, Nginx, Apache and Netlify redirect rules. Flattens chains, removes loops and duplicates. Runs in your browser.',
+    'Convert a CSV of old and new URLs into Next.js, Vercel, Nginx, Apache, and Netlify 301 redirect rules. Automatically flattens chains and removes loops.',
   keywords: [
     'redirect map generator',
     'CSV to redirects',
@@ -22,18 +23,25 @@ export const metadata: Metadata = {
     'bulk 301 redirects',
   ],
   alternates: { canonical: URL },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1, 'max-video-preview': -1 },
+  },
   openGraph: {
     title: 'Redirect Map Generator – CSV to Next.js, Nginx & Apache | Devntom Solutions',
     description:
-      'Turn a CSV of old and new URLs into ready-to-use redirect config. Checks for chains, loops and duplicates.',
+      'Turn a CSV of old and new URLs into ready-to-use 301 redirect configs. Flattens chains and removes loops locally in your browser.',
     url: URL,
     siteName: 'Devntom Solutions',
+    locale: 'en_US',
     type: 'website',
     images: [{ url: '/og-tools.png', width: 1200, height: 630, alt: 'Redirect map generator by Devntom Solutions' }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Redirect Map Generator – Bulk 301 Redirects from CSV | Devntom Solutions',
+    site: '@DevntomS18433',
+    title: 'Redirect Map Generator – Bulk 301 Redirects | Devntom Solutions',
     description: 'Generate Next.js, Vercel, Nginx, Apache and Netlify redirects from a CSV in your browser.',
     images: ['/og-tools.png'],
   },
@@ -110,11 +118,12 @@ const jsonLd = [
     '@type': 'WebPage',
     '@id': `${URL}#webpage`,
     url: URL,
-    name: 'Redirect Map Generator – CSV to Next.js, Nginx & Apache Redirects',
+    name: 'Redirect Map Generator (301 CSV) | Devntom Solutions',
     description:
       'Turn a CSV of old and new URLs into Next.js, Vercel, Nginx, Apache and Netlify redirect rules in your browser.',
     speakable: SPEAKABLE_SPEC,
     isPartOf: { '@id': `${BASE}/#website` },
+    inLanguage: 'en',
   },
   {
     '@context': 'https://schema.org',
@@ -124,10 +133,23 @@ const jsonLd = [
     applicationCategory: 'DeveloperApplication',
     operatingSystem: 'Any',
     browserRequirements: 'Requires JavaScript',
+    isAccessibleForFree: true,
+    inLanguage: 'en',
+    featureList: [
+      'Generates Next.js, Vercel, Nginx, Apache (.htaccess), and Netlify redirect configs',
+      'Flattens multi-hop redirect chains automatically',
+      'Detects and strips redirect loops and duplicate source URLs',
+    ],
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     description:
       'Free online tool that turns a CSV of old and new URLs into Next.js, Vercel, Nginx, Apache and Netlify redirect rules.',
     publisher: { '@id': `${BASE}/#organization` },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'HowTo',
+    name: 'How to generate bulk 301 redirects from a CSV',
+    step: steps.map((s, idx) => ({ '@type': 'HowToStep', position: idx + 1, name: `Step ${idx + 1}`, text: s })),
   },
   {
     '@context': 'https://schema.org',
@@ -179,6 +201,12 @@ export default function Page() {
 
       {/* WHAT / WHY */}
       <section className="mx-auto max-w-4xl px-5 py-16">
+        <div data-aeo-summary="true" className="mb-10 rounded-2xl border border-blue-200 bg-slate-50 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">Quick overview</p>
+          <p className="mt-2 text-base leading-relaxed text-slate-700">
+            The Redirect Map Generator turns a two- or three-column CSV of old and new URLs into valid 301, 308, 302, or 307 redirect rules for Next.js, Vercel, Nginx, Apache (.htaccess), and Netlify—flattening redirect chains and catching loops locally in your browser.
+          </p>
+        </div>
         <h2 className="text-3xl font-black tracking-tight">What is a redirect map?</h2>
         <p className="mt-4 leading-relaxed text-slate-600">
           A redirect map pairs every old URL on your website with the new URL that replaces it. If you are
@@ -323,6 +351,17 @@ export default function Page() {
           </div>
         </div>
       </section>
+
+      <RelatedToolsAndGuides
+        tools={[
+          { href: '/tools/seo-meta-serp-preview', title: 'SEO Meta & SERP Preview', description: 'Check title pixel widths and meta descriptions on every newly migrated URL.' },
+          { href: '/tools/schema-markup-generator', title: 'JSON-LD Schema Generator', description: 'Preserve FAQPage, Service, and BreadcrumbList structured data during your relaunch.' },
+        ]}
+        guides={[
+          { href: '/blog/website-redesign-without-losing-seo', title: 'How to redesign your website without losing Google rankings', description: 'Pre-launch crawl, redirect mapping, and Search Console checks after going live.' },
+          { href: '/blog/technical-seo-website-migration-guide', title: 'Technical SEO website migration checklist', description: 'Step-by-step migration workflow for Next.js upgrades and domain moves.' },
+        ]}
+      />
 
       <ConversionFunnel
         eyebrow="Website migration"

@@ -2,14 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import SerpPreviewClient from "./SerpPreviewClient";
 import ConversionFunnel from "@/components/ConversionFunnel";
+import RelatedToolsAndGuides from "../RelatedToolsAndGuides";
 import { SPEAKABLE_SPEC, faqPageNode, toJsonLdScript } from "@/lib/seo-schema";
 
 const URL = "https://www.devntomsolutions.com/tools/seo-meta-serp-preview";
 
 export const metadata: Metadata = {
-  title: "SEO Meta Tag & Google SERP Preview Tool",
+  title: "SEO Meta & Google SERP Preview Tool",
   description:
-    "Free Google SERP snippet simulator and meta tag generator. Test desktop and mobile title pixel width, meta descriptions, and copy Next.js Metadata or HTML meta tags.",
+    "Simulate Google desktop and mobile snippets, measure title pixel width before truncation, and copy clean Next.js Metadata or HTML meta tags.",
   keywords: [
     "SERP preview tool",
     "Google snippet simulator",
@@ -18,17 +19,24 @@ export const metadata: Metadata = {
     "SEO meta tag generator",
   ],
   alternates: { canonical: URL },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
   openGraph: {
     title: "SEO Meta Tag & Google SERP Preview Tool | Devntom Solutions",
     description:
       "Preview Google desktop and mobile search snippets, measure pixel width, and export Next.js Metadata or HTML meta tags.",
     url: URL,
     siteName: "Devntom Solutions",
+    locale: "en_US",
     type: "website",
     images: [{ url: "/og-tools.png", width: 1200, height: 630, alt: "SEO Meta Tag and SERP Preview Tool" }],
   },
   twitter: {
     card: "summary_large_image",
+    site: "@DevntomS18433",
     title: "SEO Meta Tag & Google SERP Preview Tool | Devntom Solutions",
     description: "Test title pixel width, Google search snippets, and Next.js metadata in your browser.",
     images: ["/og-tools.png"],
@@ -60,11 +68,12 @@ const jsonLd = [
     "@type": "WebPage",
     "@id": `${URL}#webpage`,
     url: URL,
-    name: "SEO Meta Tag & Google SERP Preview Tool",
+    name: "SEO Meta & Google SERP Preview Tool | Devntom Solutions",
     description:
       "Browser-based Google SERP snippet simulator, pixel width meter, and Next.js Metadata / HTML tag exporter.",
     speakable: SPEAKABLE_SPEC,
     isPartOf: { "@id": "https://www.devntomsolutions.com/#website" },
+    inLanguage: "en",
   },
   {
     "@context": "https://schema.org",
@@ -73,6 +82,14 @@ const jsonLd = [
     url: URL,
     applicationCategory: "DeveloperApplication",
     operatingSystem: "Any",
+    browserRequirements: "Requires JavaScript",
+    isAccessibleForFree: true,
+    inLanguage: "en",
+    featureList: [
+      "Live Google Desktop and Mobile SERP snippet simulation",
+      "Real-time title pixel width (~580px) and description pixel width (~920px) warnings",
+      "One-click Next.js App Router Metadata and raw HTML meta tag copy",
+    ],
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     publisher: { "@id": "https://www.devntomsolutions.com/#organization" },
   },
@@ -115,6 +132,13 @@ export default function Page() {
       </section>
 
       <section className="mx-auto max-w-4xl px-5 py-16">
+        <div data-aeo-summary="true" className="mb-10 rounded-2xl border border-blue-200 bg-slate-50 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">Quick overview</p>
+          <p className="mt-2 text-base leading-relaxed text-slate-700">
+            The SEO Meta &amp; Google SERP Preview Tool measures the rendered pixel width of your page title (~580px desktop target) and meta description (~920px desktop / ~680px mobile), simulates live search snippets, and exports Next.js App Router <code className="rounded bg-slate-200 px-1.5 py-0.5 text-sm">metadata</code> objects or HTML meta tags locally in your browser.
+          </p>
+        </div>
+
         <h2 className="text-3xl font-black tracking-tight">How to write search snippets that earn clicks</h2>
         <div className="mt-6 grid gap-5 sm:grid-cols-3">
           {[
@@ -127,6 +151,34 @@ export default function Page() {
               <p className="mt-2 text-sm leading-relaxed text-slate-600">{d}</p>
             </div>
           ))}
+        </div>
+
+        <h2 className="mt-14 text-2xl font-black tracking-tight">Google SERP pixel &amp; character benchmarks</h2>
+        <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+          <table className="w-full min-w-[460px] text-left text-sm">
+            <thead className="bg-slate-100 text-slate-700">
+              <tr>
+                <th className="px-4 py-3">Tag / Element</th>
+                <th className="px-4 py-3">Desktop Limit</th>
+                <th className="px-4 py-3">Mobile Limit</th>
+                <th className="px-4 py-3">Practical Target</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                ["Meta Title", "~580–600 px", "~650 px (wraps)", "45–58 characters"],
+                ["Meta Description", "~920 px", "~680 px", "120–155 characters"],
+                ["URL Breadcrumb", "~400 px", "~340 px", "Short lowercase slugs"],
+              ].map(([el, desk, mob, target]) => (
+                <tr key={el} className="border-t border-slate-100">
+                  <td className="px-4 py-3 font-semibold text-slate-900">{el}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-blue-700">{desk}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-slate-600">{mob}</td>
+                  <td className="px-4 py-3 text-slate-700">{target}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
 
@@ -143,6 +195,17 @@ export default function Page() {
           </div>
         </div>
       </section>
+
+      <RelatedToolsAndGuides
+        tools={[
+          { href: "/tools/schema-markup-generator", title: "JSON-LD Schema Generator", description: "Pair clean search snippets with FAQPage, Service, and LocalBusiness structured data." },
+          { href: "/tools/redirect-map-generator", title: "Redirect Map Generator", description: "Map legacy URLs with clean 301 redirects when consolidating or renaming pages." },
+        ]}
+        guides={[
+          { href: "/blog/google-title-pixel-width-and-meta-descriptions", title: "Why Google cuts off your page titles", description: "How pixel width works and patterns that reduce unwanted title rewrites." },
+          { href: "/blog/seo-launch-checklist", title: "Launch-day SEO checklist", description: "Everything to verify—canonicals, robots, titles, and sitemaps—before going live." },
+        ]}
+      />
 
       <ConversionFunnel
         eyebrow="Technical SEO & migrations"

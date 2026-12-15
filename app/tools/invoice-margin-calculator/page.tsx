@@ -2,14 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import MarginCalculatorClient from "./MarginCalculatorClient";
 import ConversionFunnel from "@/components/ConversionFunnel";
+import RelatedToolsAndGuides from "../RelatedToolsAndGuides";
 import { SPEAKABLE_SPEC, faqPageNode, toJsonLdScript } from "@/lib/seo-schema";
 
 const URL = "https://www.devntomsolutions.com/tools/invoice-margin-calculator";
 
 export const metadata: Metadata = {
-  title: "Profit Margin, Markup & Invoice Tax Calculator",
+  title: "Margin, Markup & VAT Invoice Calculator",
   description:
-    "Calculate selling price from target gross margin, convert margin to markup %, apply discounts, and compute SAR/PKR/GBP/USD invoice totals with VAT or GST.",
+    "Set selling prices from target gross margin, compare margin vs markup %, test discount impact, and compute VAT or GST invoice totals in SAR, PKR, GBP, or USD.",
   keywords: [
     "profit margin calculator",
     "margin vs markup calculator",
@@ -18,17 +19,24 @@ export const metadata: Metadata = {
     "Saudi VAT Pakistan GST pricing calculator",
   ],
   alternates: { canonical: URL },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
   openGraph: {
     title: "Profit Margin, Markup & Invoice Tax Calculator | Devntom Solutions",
     description:
       "Calculate wholesale or agency pricing, gross margin vs markup %, discounts, and VAT/GST invoice totals in seconds.",
     url: URL,
     siteName: "Devntom Solutions",
+    locale: "en_US",
     type: "website",
     images: [{ url: "/og-tools.png", width: 1200, height: 630, alt: "Profit Margin and Invoice Tax Calculator" }],
   },
   twitter: {
     card: "summary_large_image",
+    site: "@DevntomS18433",
     title: "Profit Margin, Markup & Invoice Tax Calculator | Devntom Solutions",
     description: "Free margin, markup, discount, and VAT/GST invoice calculator.",
     images: ["/og-tools.png"],
@@ -56,10 +64,11 @@ const jsonLd = [
     "@type": "WebPage",
     "@id": `${URL}#webpage`,
     url: URL,
-    name: "Profit Margin, Markup & Invoice Tax Calculator",
+    name: "Margin, Markup & VAT Invoice Calculator | Devntom Solutions",
     description: "Client-side profit margin, markup percentage, discount, and VAT/GST invoice calculator.",
     speakable: SPEAKABLE_SPEC,
     isPartOf: { "@id": "https://www.devntomsolutions.com/#website" },
+    inLanguage: "en",
   },
   {
     "@context": "https://schema.org",
@@ -68,6 +77,14 @@ const jsonLd = [
     url: URL,
     applicationCategory: "FinanceApplication",
     operatingSystem: "Any",
+    browserRequirements: "Requires JavaScript",
+    isAccessibleForFree: true,
+    inLanguage: "en",
+    featureList: [
+      "Solves selling price from target gross profit margin %",
+      "Shows side-by-side gross margin vs markup % and discount erosion",
+      "Applies VAT/GST presets for Saudi Arabia (15%), Pakistan (16%/18%), UAE (5%), and UK (20%)",
+    ],
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     publisher: { "@id": "https://www.devntomsolutions.com/#organization" },
   },
@@ -110,6 +127,13 @@ export default function Page() {
       </section>
 
       <section className="mx-auto max-w-4xl px-5 py-16">
+        <div data-aeo-summary="true" className="mb-10 rounded-2xl border border-blue-200 bg-slate-50 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">Quick overview</p>
+          <p className="mt-2 text-base leading-relaxed text-slate-700">
+            The Margin &amp; Invoice Calculator solves selling price from your target gross margin percentage, compares markup vs. margin side by side, shows how discounts compress profit, and computes VAT or GST invoice totals locally in SAR, PKR, GBP, or USD.
+          </p>
+        </div>
+
         <h2 className="text-3xl font-black tracking-tight">Quick margin vs. markup reference</h2>
         <div className="mt-6 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
           <table className="w-full min-w-[460px] text-left text-sm">
@@ -151,6 +175,17 @@ export default function Page() {
           </div>
         </div>
       </section>
+
+      <RelatedToolsAndGuides
+        tools={[
+          { href: "/tools/vat-calculator", title: "Country VAT & GST Calculators", description: "Add or extract VAT across Saudi Arabia, UAE, Pakistan, Bahrain, Oman, and Australia." },
+          { href: "/tools/zatca-qr-code-generator", title: "ZATCA QR Code Generator", description: "Turn final Saudi invoice totals and 15% VAT amounts into compliant QR codes." },
+        ]}
+        guides={[
+          { href: "/blog/gross-margin-vs-markup-pricing-mistakes", title: "Margin vs. markup pricing mistakes", description: "Why 30% markup is only 23.1% gross margin—and how discounts shrink profit faster." },
+          { href: "/blog/custom-software-vs-off-the-shelf-crm-erp", title: "Custom software vs off-the-shelf CRM and ERP", description: "When growing wholesale and service teams outgrow spreadsheets and SaaS tiers." },
+        ]}
+      />
 
       <ConversionFunnel
         eyebrow="ERP, POS & wholesale SaaS"

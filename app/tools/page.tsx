@@ -29,10 +29,10 @@ const rob = Roboto({ subsets: ["latin"], weight: ["300", "400", "500", "700"], d
 const pw = Playwrite_CA({ weight: "400", display: "swap" });
 
 const BASE = "https://www.devntomsolutions.com";
-const TITLE = "10 Free Online Tools for SEO, Video, Websites, VAT & ROI";
+const TITLE = "Free SEO, Video, VAT & ROI Tools";
 const FULL_TITLE = `${TITLE} | Devntom Solutions`;
 const DESC =
-  "Ten free browser-based tools from Devntom Solutions: HTML to Video Converter, Redirect Map Generator, Google SERP Preview, JSON-LD Schema Generator, WhatsApp Link & QR Builder, ROI Break-Even Calculator, Website Cost Calculator, Margin Calculator, VAT Calculator and ZATCA QR Generator.";
+  "Ten free browser tools by Devntom Solutions: HTML to MP4 Video Studio, Redirect Map Generator, SERP Preview, JSON-LD Schema, WhatsApp QR, VAT, Margin & ROI Calculators.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BASE),
@@ -41,19 +41,35 @@ export const metadata: Metadata = {
   keywords: [
     "Devntom Solutions online tools",
     "free browser business tools",
-    "HTML to video converter online",
+    "HTML to MP4 video converter online",
     "SEO SERP preview and JSON-LD generator",
     "WhatsApp link and QR code generator",
-    "website ROI and margin calculator",
-    "Saudi ZATCA and VAT tools",
+    "website cost and ROI calculator",
+    "Saudi ZATCA QR and VAT calculator",
+    "301 redirect map generator",
   ],
   alternates: { canonical: "/tools" },
-  robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 } },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
   openGraph: {
-    type: "website", url: `${BASE}/tools`, siteName: "Devntom Solutions", title: FULL_TITLE, description: DESC,
+    type: "website",
+    locale: "en_US",
+    url: `${BASE}/tools`,
+    siteName: "Devntom Solutions",
+    title: FULL_TITLE,
+    description: DESC,
     images: [{ url: "/og-tools.png", width: 1200, height: 630, alt: "Devntom Solutions online tools" }],
   },
-  twitter: { card: "summary_large_image", site: "@DevntomS18433", title: FULL_TITLE, description: DESC, images: ["/og-tools.png"] },
+  twitter: {
+    card: "summary_large_image",
+    site: "@DevntomS18433",
+    title: FULL_TITLE,
+    description: DESC,
+    images: ["/og-tools.png"],
+  },
 };
 
 /* ---- the tools: one object each. `slug` is the folder name inside app/tools ---- */
@@ -111,9 +127,9 @@ const TOOLS: Tool[] = [
   },
   {
     slug: "html-to-video-converter", name: "HTML to MP4 Video Studio", topic: "Planning", icon: Film, visual: "video",
-    summary: "Convert uploaded .html files, CSS/JS animations, Canvas scenes, and Web SFX audio into real H.264 MP4 videos right on your device.",
-    points: ["Defaults to Reels (9:16), plus 16:9, 1:1 & Custom Crop", "Audio On / Off capture for HTML SFX & Web Audio", "Local device storage for drafts and finished MP4s"],
-    tags: ["HTML to MP4", "Reels / 9:16", "Audio SFX"],
+    summary: "Convert uploaded .html files, CSS/JS animations, Canvas scenes, and Web SFX audio into real H.264 MP4 videos up to 5 minutes long.",
+    points: ["Defaults to Reels (9:16), plus 16:9, 1:1 & Custom Crop", "Audio On / Off capture + works in background tabs", "Zero website storage — streams & downloads straight to device"],
+    tags: ["HTML to MP4", "Reels / 9:16", "Up to 5 min"],
   },
   {
     slug: "vat-calculator", name: "VAT Calculator", topic: "Tax and invoicing", icon: Percent, visual: "vat",
@@ -329,7 +345,18 @@ export default function ToolsPage() {
         "@type": "ItemList", "@id": `${url}#list`, name: "Devntom Solutions online tools", numberOfItems: TOOLS.length,
         itemListElement: TOOLS.map((t, i) => ({
           "@type": "ListItem", position: i + 1, url: `${BASE}/tools/${t.slug}`,
-          item: { "@type": "WebApplication", name: t.name, description: t.summary, url: `${BASE}/tools/${t.slug}`, applicationCategory: "BusinessApplication", operatingSystem: "Any (web browser)", publisher: { "@id": `${BASE}/#organization` } },
+          item: {
+            "@type": "WebApplication",
+            name: t.name,
+            description: t.summary,
+            url: `${BASE}/tools/${t.slug}`,
+            applicationCategory: "BusinessApplication",
+            operatingSystem: "Any (web browser)",
+            isAccessibleForFree: true,
+            inLanguage: "en",
+            offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+            publisher: { "@id": `${BASE}/#organization` },
+          },
         })),
       },
       faqPageNode(toolFaqs, `${url}#faq`),
@@ -411,6 +438,37 @@ export default function ToolsPage() {
           </ul>
         </section>
       </div>
+
+      <section className="bg-white px-4 pt-10 sm:px-6 sm:pt-12 md:px-12" aria-label="Browser privacy and related guides">
+        <div className="mx-auto grid max-w-[1400px] gap-6 lg:grid-cols-12">
+          <div data-aeo-summary="true" className="rounded-[10px] border border-[#CFE2FF] bg-[#F5F9FF] p-5 sm:p-6 lg:col-span-7">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#0047AB]">Built for speed &amp; privacy</p>
+            <h2 className={`${pop.className} mt-2 text-xl font-bold tracking-tight text-[#0B1F3B] sm:text-2xl`}>
+              Every tool runs inside your browser with zero uploads
+            </h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-[#3B4A63] sm:text-base">
+              We built these ten utilities for real agency and engineering work across Pakistan, Saudi Arabia, and the UK. Your URLs, invoices, ZATCA tax numbers, and HTML animation files stay on your device—no sign-ups, paywalls, or server storage.
+            </p>
+          </div>
+          <div className="rounded-[10px] border border-[#DCE8F7] bg-white p-5 sm:p-6 lg:col-span-5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#0047AB]">Companion reading</p>
+            <ul className="mt-3 space-y-2.5 text-sm">
+              {[
+                ["/blog/html-css-animations-to-mp4-video-without-screen-recording", "Turn HTML & CSS animations into MP4 Reels"],
+                ["/blog/technical-seo-website-migration-guide", "Website migration SEO & 301 redirect guide"],
+                ["/blog/zatca-e-invoicing-qr-codes-explained", "ZATCA TLV Base64 e-invoicing explained"],
+                ["/blog/how-to-calculate-website-and-automation-roi", "How to calculate website & AI automation ROI"],
+              ].map(([href, label]) => (
+                <li key={href}>
+                  <Link href={href} className="inline-flex items-center gap-1.5 font-medium text-[#0047AB] hover:underline">
+                    <ArrowRight size={13} className="shrink-0" aria-hidden="true" /> {label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
 
       <section className="bg-white px-4 py-12 sm:px-6 sm:py-16 md:px-12 md:py-20" aria-label="Frequently asked questions">
         <div className="mx-auto grid max-w-[1400px] gap-6 lg:grid-cols-12 lg:gap-12">

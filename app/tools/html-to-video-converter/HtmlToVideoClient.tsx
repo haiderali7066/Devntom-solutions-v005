@@ -14,13 +14,13 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Code2,
   Crop,
   Download,
   FileCode2,
   Film,
   Grid,
-  HardDrive,
   Image as ImageIcon,
   Lock,
   Monitor,
@@ -28,6 +28,7 @@ import {
   Play,
   Repeat,
   RotateCcw,
+  ShieldCheck,
   SkipBack,
   SlidersHorizontal,
   Smartphone,
@@ -37,13 +38,15 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  Zap,
 } from "lucide-react";
-import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import {
   buildExportSandboxSrcDoc,
   buildLivePreviewSrcDoc,
   clampCrop,
+  createBackgroundScheduler,
   createLiveIframeCapturer,
+  createPagedMp4Stream,
   detectHtmlAudioPotential,
   drawCroppedCanvas,
   evenPx,
@@ -52,29 +55,23 @@ import {
   pickMediaRecorderMime,
   pickWebCodecsAudioConfig,
   pickWebCodecsConfig,
-  type CollectedPcmAudio,
+  startSilentKeepAlive,
   type CropRect,
   type ExportFormat,
   type FitMode,
   type MotionStyle,
 } from "./htmlVideoEngine";
-import {
-  clearAllDeviceExports,
-  clearWorkspaceDraft,
-  deleteDeviceExport,
-  listDeviceExports,
-  loadWorkspaceDraft,
-  saveExportToDevice,
-  saveWorkspaceDraft,
-  type StoredDeviceVideo,
-} from "./localVideoStore";
+import { purgeLegacyToolStorage } from "./localVideoStore";
 
 type FormatId = "reels" | "landscape" | "square" | "custom";
+type QualityPreset = "1080p" | "720p";
 type SourceMode = "auto" | "desktop" | "square" | "reels";
 type MobileTab = "preview" | "setup" | "crop" | "code";
 type DesktopSideTab = "setup" | "crop" | "code";
 type CodeTab = "html" | "css" | "js" | "head";
 type CropDragKind = "move" | "nw" | "ne" | "sw" | "se";
+
+const MAX_DURATION_SEC = 300; // 5 minutes
 
 type TemplatePreset = {
   id: string;
@@ -86,10 +83,6 @@ type TemplatePreset = {
   css: string;
   js: string;
   headTags: string;
-};
-
-type DeviceVideoView = StoredDeviceVideo & {
-  objectUrl: string;
 };
 
 const CANVAS_ORBIT_TEMPLATE: TemplatePreset = {
@@ -180,19 +173,37 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function formatRelativeTime(ts: number): string {
-  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (diffSec < 60) return "Just now";
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return new Date(ts).toLocaleDateString();
+function formatClock(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${mins}:${rem.toString().padStart(2, "0")}`;
 }
 
+function formatPreciseClock(sec: number): string {
+  const safe = Math.max(0, sec);
+  const mins = Math.floor(safe / 60);
+  const rem = safe - mins * 60;
+  const whole = Math.floor(rem);
+  const tenths = Math.floor((rem - whole) * 10);
+  return `${mins}:${whole.toString().padStart(2, "0")}.${tenths}`;
+}
+
+const DURATION_CHIPS = [
+  { sec: 5, label: "5s" },
+  { sec: 15, label: "15s" },
+  { sec: 30, label: "30s" },
+  { sec: 60, label: "1m" },
+  { sec: 180, label: "3m" },
+  { sec: 300, label: "5m" },
+];
+
 const controlInputCls =
-  "mt-1.5 min-h-[44px] w-full rounded-lg border border-white/15 bg-[#060C18] px-3 py-2 text-xs text-white placeholder-slate-400 outline-none focus:border-sky-400";
+  "mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-700/70 bg-[#0A1324] px-3 py-2 text-sm sm:text-xs text-white placeholder-slate-400 outline-none transition focus:border-sky-400";
 
 export default function HtmlToVideoClient() {
   const [uploadedName, setUploadedName] = useState<string>("");
+  const [uploadedBytes, setUploadedBytes] = useState<number>(0);
   const [codeTab, setCodeTab] = useState<CodeTab>("html");
   const [mobileTab, setMobileTab] = useState<MobileTab>("preview");
   const [desktopSideTab, setDesktopSideTab] = useState<DesktopSideTab>("setup");
@@ -207,7 +218,7 @@ export default function HtmlToVideoClient() {
 
   // Format & Resolution (Reels 9:16 default)
   const [formatId, setFormatId] = useState<FormatId>("reels");
-  const [landscapeQuality, setLandscapeQuality] = useState<"1080p" | "720p">("1080p");
+  const [qualityPreset, setQualityPreset] = useState<QualityPreset>("1080p");
   const [customW, setCustomW] = useState<number>(1080);
   const [customH, setCustomH] = useState<number>(1350);
 
@@ -218,20 +229,15 @@ export default function HtmlToVideoClient() {
   const [fitMode, setFitMode] = useState<FitMode>("cover");
   const [showSafeGrid, setShowSafeGrid] = useState<boolean>(false);
 
-  // Video & Audio Export Settings
+  // Video & Audio Export Settings (up to 5 minutes / 300s)
   const [fps, setFps] = useState<number>(30);
   const [duration, setDuration] = useState<number>(CANVAS_ORBIT_TEMPLATE.duration);
-  const [bitrateMbps, setBitrateMbps] = useState<number>(8);
+  const [bitrateMbps, setBitrateMbps] = useState<number>(6);
   const [exportFormat, setExportFormat] = useState<ExportFormat>("mp4");
   const [bgColor, setBgColor] = useState<string>(CANVAS_ORBIT_TEMPLATE.bg);
   const [paddingPx, setPaddingPx] = useState<number>(0);
   const [motion, setMotion] = useState<MotionStyle>("none");
   const [audioEnabled, setAudioEnabled] = useState<boolean>(true);
-
-  // Local device persistence state
-  const [draftHydrated, setDraftHydrated] = useState<boolean>(false);
-  const [lastSavedText, setLastSavedText] = useState<string>("Saved on this device");
-  const [savedVideos, setSavedVideos] = useState<DeviceVideoView[]>([]);
 
   // Playback & Export State
   const [currentTime, setCurrentTime] = useState<number>(0);
@@ -241,10 +247,13 @@ export default function HtmlToVideoClient() {
   const [previewNonce, setPreviewNonce] = useState<number>(0);
   const [exportStatus, setExportStatus] = useState<"idle" | "rendering" | "done" | "error">("idle");
   const [progressPct, setProgressPct] = useState<number>(0);
+  const [progressFrame, setProgressFrame] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
+  const [etaText, setEtaText] = useState<string>("");
   const [engineBadge, setEngineBadge] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [videoOutput, setVideoOutput] = useState<{
     url: string;
+    blob: Blob;
     sizeBytes: number;
     ext: string;
     mimeLabel: string;
@@ -255,7 +264,7 @@ export default function HtmlToVideoClient() {
   } | null>(null);
   const [posterUrl, setPosterUrl] = useState<string>("");
 
-  const [previewBounds, setPreviewBounds] = useState<{ w: number; h: number }>({ w: 560, h: 380 });
+  const [previewBounds, setPreviewBounds] = useState<{ w: number; h: number }>({ w: 560, h: 360 });
   const [cropBounds, setCropBounds] = useState<{ w: number; h: number }>({ w: 320, h: 220 });
 
   const previewOuterRef = useRef<HTMLDivElement | null>(null);
@@ -264,7 +273,7 @@ export default function HtmlToVideoClient() {
   const cropStageRef = useRef<HTMLDivElement | null>(null);
   const cancelRenderRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const savedUrlsRef = useRef<string[]>([]);
+  const videoUrlRef = useRef<string>("");
 
   const dragStateRef = useRef<{
     kind: CropDragKind;
@@ -276,20 +285,40 @@ export default function HtmlToVideoClient() {
     targetRatio: number | null;
   } | null>(null);
 
+  // Clean up any legacy IndexedDB/localStorage data so website storage stays untouched
+  useEffect(() => {
+    purgeLegacyToolStorage();
+    return () => {
+      if (videoUrlRef.current) {
+        URL.revokeObjectURL(videoUrlRef.current);
+        videoUrlRef.current = "";
+      }
+    };
+  }, []);
+
   const outputSize = useMemo(() => {
-    if (formatId === "reels") return { width: 1080, height: 1920, label: "Reels (9:16)" };
+    const hd720 = qualityPreset === "720p";
+    if (formatId === "reels") {
+      return hd720
+        ? { width: 720, height: 1280, label: "Reels (720p Fast)" }
+        : { width: 1080, height: 1920, label: "Reels (9:16)" };
+    }
     if (formatId === "landscape") {
-      return landscapeQuality === "720p"
-        ? { width: 1280, height: 720, label: "Landscape (16:9 · 720p)" }
+      return hd720
+        ? { width: 1280, height: 720, label: "Landscape (720p Fast)" }
         : { width: 1920, height: 1080, label: "Landscape (16:9)" };
     }
-    if (formatId === "square") return { width: 1080, height: 1080, label: "Square (1:1)" };
+    if (formatId === "square") {
+      return hd720
+        ? { width: 720, height: 720, label: "Square (720p Fast)" }
+        : { width: 1080, height: 1080, label: "Square (1:1)" };
+    }
     return {
       width: evenPx(customW, 240, 2560),
       height: evenPx(customH, 240, 2560),
       label: "Custom Crop",
     };
-  }, [customH, customW, formatId, landscapeQuality]);
+  }, [customH, customW, formatId, qualityPreset]);
 
   const sourceSize = useMemo(() => {
     if (sourceMode === "desktop") return { width: 1920, height: 1080, label: "Desktop 1920×1080" };
@@ -298,15 +327,15 @@ export default function HtmlToVideoClient() {
     return { width: outputSize.width, height: outputSize.height, label: "Match Output" };
   }, [outputSize.height, outputSize.width, sourceMode]);
 
-  const isCropActive =
-    crop.x > 0.2 || crop.y > 0.2 || crop.w < 99.8 || crop.h < 99.8;
+  const isCropActive = crop.x > 0.2 || crop.y > 0.2 || crop.w < 99.8 || crop.h < 99.8;
 
   const htmlHasAudio = useMemo(
     () => detectHtmlAudioPotential(html, js, headTags),
     [headTags, html, js]
   );
 
-  // Exact fitted preview stage pixel box so Reels (9:16), 16:9, 1:1 never distort on mobile or desktop
+  const cropActiveInUi = mobileTab === "crop" || desktopSideTab === "crop";
+
   const fittedPreviewBox = useMemo(() => {
     const maxW = Math.max(160, previewBounds.w);
     const maxH = Math.max(180, previewBounds.h);
@@ -333,141 +362,6 @@ export default function HtmlToVideoClient() {
     return { w: Math.round(w), h: Math.round(h) };
   }, [cropBounds.h, cropBounds.w, sourceSize.height, sourceSize.width]);
 
-  const refreshDeviceLibrary = useCallback(async () => {
-    const rows = await listDeviceExports();
-    for (const u of savedUrlsRef.current) {
-      URL.revokeObjectURL(u);
-    }
-    const nextViews: DeviceVideoView[] = rows.map((row) => ({
-      ...row,
-      objectUrl: URL.createObjectURL(row.videoBlob),
-    }));
-    savedUrlsRef.current = nextViews.map((v) => v.objectUrl);
-    setSavedVideos(nextViews);
-  }, []);
-
-  // Hydrate saved draft (localStorage v2) + local rendered library (IndexedDB) asynchronously on client mount
-  useEffect(() => {
-    let active = true;
-    const initLocalDeviceData = async () => {
-      const draft = loadWorkspaceDraft();
-      const rows = await listDeviceExports();
-      if (!active) return;
-
-      if (draft) {
-        setUploadedName(draft.uploadedName);
-        setHtml(draft.html);
-        setCss(draft.css);
-        setJs(draft.js);
-        setHeadTags(draft.headTags);
-        setBodyClass(draft.bodyClass);
-        setBodyStyle(draft.bodyStyle);
-        setFormatId(draft.formatId);
-        setLandscapeQuality(draft.landscapeQuality);
-        setCustomW(draft.customW);
-        setCustomH(draft.customH);
-        setSourceMode(draft.sourceMode);
-        setCrop(draft.crop);
-        setLockCropAspect(draft.lockCropAspect);
-        setFitMode(draft.fitMode);
-        setFps(draft.fps);
-        setDuration(draft.duration);
-        setBitrateMbps(draft.bitrateMbps);
-        setExportFormat(draft.exportFormat);
-        setBgColor(draft.bgColor);
-        setPaddingPx(draft.paddingPx);
-        setMotion(draft.motion);
-        if (typeof draft.audioEnabled === "boolean") {
-          setAudioEnabled(draft.audioEnabled);
-        }
-        setLastSavedText(`Restored local draft · ${formatRelativeTime(draft.savedAt)}`);
-        setPreviewNonce((n) => n + 1);
-      }
-
-      const views: DeviceVideoView[] = rows.map((row) => ({
-        ...row,
-        objectUrl: URL.createObjectURL(row.videoBlob),
-      }));
-      savedUrlsRef.current = views.map((v) => v.objectUrl);
-      setSavedVideos(views);
-      setDraftHydrated(true);
-    };
-
-    void initLocalDeviceData();
-    return () => {
-      active = false;
-      for (const u of savedUrlsRef.current) {
-        URL.revokeObjectURL(u);
-      }
-      savedUrlsRef.current = [];
-    };
-  }, []);
-
-  // Auto-save workspace draft locally whenever inputs change
-  useEffect(() => {
-    if (!draftHydrated) return;
-    const id = setTimeout(() => {
-      const ok = saveWorkspaceDraft({
-        version: 1,
-        savedAt: Date.now(),
-        templateId: CANVAS_ORBIT_TEMPLATE.id,
-        uploadedName,
-        html,
-        css,
-        js,
-        headTags,
-        bodyClass,
-        bodyStyle,
-        formatId,
-        landscapeQuality,
-        customW,
-        customH,
-        sourceMode,
-        crop,
-        lockCropAspect,
-        fitMode,
-        fps,
-        duration,
-        bitrateMbps,
-        exportFormat,
-        bgColor,
-        paddingPx,
-        motion,
-        audioEnabled,
-      });
-      if (ok) {
-        setLastSavedText("Auto-saved on this device");
-      }
-    }, 350);
-    return () => clearTimeout(id);
-  }, [
-    audioEnabled,
-    bgColor,
-    bitrateMbps,
-    bodyClass,
-    bodyStyle,
-    crop,
-    css,
-    customH,
-    customW,
-    draftHydrated,
-    duration,
-    exportFormat,
-    fitMode,
-    formatId,
-    fps,
-    headTags,
-    html,
-    js,
-    landscapeQuality,
-    lockCropAspect,
-    motion,
-    paddingPx,
-    sourceMode,
-    uploadedName,
-  ]);
-
-  // Debounced live srcDoc for preview iframe
   const [debouncedCode, setDebouncedCode] = useState({
     html,
     css,
@@ -538,14 +432,6 @@ export default function HtmlToVideoClient() {
   }, [debouncedCode]);
 
   useEffect(() => {
-    return () => {
-      if (videoOutput?.url && !savedUrlsRef.current.includes(videoOutput.url)) {
-        URL.revokeObjectURL(videoOutput.url);
-      }
-    };
-  }, [videoOutput]);
-
-  useEffect(() => {
     const pOuter = previewOuterRef.current;
     const cOuter = cropOuterRef.current;
     if (typeof ResizeObserver === "undefined") return;
@@ -557,7 +443,7 @@ export default function HtmlToVideoClient() {
         if (entry.target === pOuter) {
           setPreviewBounds({
             w: width,
-            h: Math.min(height, window.innerWidth < 640 ? 340 : 420),
+            h: Math.min(height, window.innerWidth < 640 ? 330 : 410),
           });
         } else if (entry.target === cOuter) {
           setCropBounds({ w: width, h: Math.min(height, 220) });
@@ -568,9 +454,8 @@ export default function HtmlToVideoClient() {
     if (pOuter) ro.observe(pOuter);
     if (cOuter) ro.observe(cOuter);
     return () => ro.disconnect();
-  }, [mobileTab, desktopSideTab, formatId, sourceMode]);
+  }, [mobileTab, desktopSideTab, formatId, sourceMode, qualityPreset]);
 
-  // Listen to unified preview clock state from preview iframe
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
       if (!ev.data || typeof ev.data !== "object") return;
@@ -593,7 +478,6 @@ export default function HtmlToVideoClient() {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  // Push playback rate, loop mode & duration updates live without reloading preview
   useEffect(() => {
     previewIframeRef.current?.contentWindow?.postMessage(
       {
@@ -687,15 +571,14 @@ export default function HtmlToVideoClient() {
 
   const selectFormat = (next: FormatId) => {
     setFormatId(next);
+    const hd720 = qualityPreset === "720p";
     const target =
       next === "reels"
-        ? { w: 1080, h: 1920 }
+        ? hd720 ? { w: 720, h: 1280 } : { w: 1080, h: 1920 }
         : next === "landscape"
-          ? landscapeQuality === "720p"
-            ? { w: 1280, h: 720 }
-            : { w: 1920, h: 1080 }
+          ? hd720 ? { w: 1280, h: 720 } : { w: 1920, h: 1080 }
           : next === "square"
-            ? { w: 1080, h: 1080 }
+            ? hd720 ? { w: 720, h: 720 } : { w: 1080, h: 1080 }
             : { w: evenPx(customW), h: evenPx(customH) };
 
     if (sourceMode === "auto") {
@@ -730,6 +613,7 @@ export default function HtmlToVideoClient() {
 
   const resetStarterTemplate = () => {
     setUploadedName("");
+    setUploadedBytes(0);
     setHtml(CANVAS_ORBIT_TEMPLATE.html);
     setCss(CANVAS_ORBIT_TEMPLATE.css);
     setJs(CANVAS_ORBIT_TEMPLATE.js);
@@ -754,6 +638,7 @@ export default function HtmlToVideoClient() {
 
       const bundle = parseUploadedHtmlDocument(raw);
       setUploadedName(file.name);
+      setUploadedBytes(file.size);
       setHtml(bundle.html);
       setCss(bundle.css);
       setJs(bundle.js);
@@ -764,6 +649,7 @@ export default function HtmlToVideoClient() {
       setIsPlaying(true);
       setPreviewNonce((n) => n + 1);
       setErrorMsg("");
+      setMobileTab("preview");
 
       if (/<!doctype|<html/i.test(raw) && sourceMode === "auto" && formatId !== "landscape") {
         setSourceMode("desktop");
@@ -913,7 +799,8 @@ export default function HtmlToVideoClient() {
       doc,
       sourceSize.width,
       sourceSize.height,
-      bgColor
+      bgColor,
+      { js, css, motion }
     );
     try {
       const shot = await capturer.capture();
@@ -942,8 +829,19 @@ export default function HtmlToVideoClient() {
     }
   };
 
-  const finalizeAndPersistExport = useCallback(
-    async (
+  const clearRenderedOutput = () => {
+    if (videoUrlRef.current) {
+      URL.revokeObjectURL(videoUrlRef.current);
+      videoUrlRef.current = "";
+    }
+    setVideoOutput(null);
+    setPosterUrl("");
+    setExportStatus("idle");
+    setProgressPct(0);
+  };
+
+  const presentExportResult = useCallback(
+    (
       blob: Blob,
       ext: string,
       mimeLabel: string,
@@ -952,85 +850,52 @@ export default function HtmlToVideoClient() {
       posterDataUrl: string,
       fileName: string
     ) => {
+      if (videoUrlRef.current) {
+        URL.revokeObjectURL(videoUrlRef.current);
+      }
       const url = URL.createObjectURL(blob);
+      videoUrlRef.current = url;
       setProgressPct(100);
-      setVideoOutput((prev) => {
-        if (prev?.url && !savedUrlsRef.current.includes(prev.url)) {
-          URL.revokeObjectURL(prev.url);
-        }
-        return {
-          url,
-          sizeBytes: blob.size,
-          ext,
-          mimeLabel,
-          width,
-          height,
-          durationSec: duration,
-          fileName,
-        };
-      });
-      setExportStatus("done");
-
-      const displayTitle = uploadedName
-        ? uploadedName.replace(/\.html?$/i, "")
-        : CANVAS_ORBIT_TEMPLATE.name;
-
-      await saveExportToDevice({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        createdAt: Date.now(),
-        fileName,
-        title: displayTitle,
+      setVideoOutput({
+        url,
+        blob,
+        sizeBytes: blob.size,
+        ext,
+        mimeLabel,
         width,
         height,
         durationSec: duration,
-        fps,
-        ext,
-        mimeLabel,
-        sizeBytes: blob.size,
-        videoBlob: blob,
-        posterDataUrl,
-        projectSnapshot: {
-          html,
-          css,
-          js,
-          headTags,
-          bodyClass,
-          bodyStyle,
-          bgColor,
-          duration,
-          formatId,
-          crop,
-          audioEnabled,
-        },
+        fileName,
       });
-      await refreshDeviceLibrary();
+      setPosterUrl(posterDataUrl);
+      setExportStatus("done");
     },
-    [
-      audioEnabled,
-      bgColor,
-      bodyClass,
-      bodyStyle,
-      crop,
-      css,
-      duration,
-      formatId,
-      fps,
-      headTags,
-      html,
-      js,
-      refreshDeviceLibrary,
-      uploadedName,
-    ]
+    [duration]
   );
 
   // Full Live HTML + CSS + JS + Audio SFX -> MP4 / WebM Conversion
+  // Works even when tab is open in background; uses zero website storage.
   const startConversion = useCallback(async () => {
     setIsPlaying(false);
     cancelRenderRef.current = false;
     setExportStatus("rendering");
     setProgressPct(0);
+    setEtaText("");
     setErrorMsg("");
     setEngineBadge("");
+
+    const originalDocTitle = typeof document !== "undefined" ? document.title : "";
+    const scheduler = createBackgroundScheduler();
+    const stopKeepAlive = startSilentKeepAlive();
+    let wakeLock: { release?: () => Promise<void> } | null = null;
+    try {
+      const nav = navigator as unknown as { wakeLock?: { request: (t: "screen") => Promise<{ release?: () => Promise<void> }> } };
+      if (nav.wakeLock) {
+        wakeLock = await nav.wakeLock.request("screen").catch(() => null);
+      }
+    } catch {
+      wakeLock = null;
+    }
 
     let exportIframe: HTMLIFrameElement | null = null;
     let capturer: Awaited<ReturnType<typeof createLiveIframeCapturer>> | null = null;
@@ -1041,6 +906,7 @@ export default function HtmlToVideoClient() {
       const srcW = sourceSize.width;
       const srcH = sourceSize.height;
       const totalFrames = Math.max(2, Math.round(duration * fps));
+      setProgressFrame({ current: 0, total: totalFrames });
       const bitrateBps = bitrateMbps * 1_000_000;
       const useRealtimeAudio = audioEnabled && htmlHasAudio;
 
@@ -1093,9 +959,13 @@ export default function HtmlToVideoClient() {
             __devntomExportBridge?: {
               bootReady: boolean;
               mode: "virtual" | "realtime-audio";
+              getSampleRate: () => number;
+              setAudioBlockHandler: (
+                fn: ((left: Float32Array, right: Float32Array, sr: number, offset: number) => void) | null
+              ) => void;
               getAudioStream: () => MediaStream | null;
-              collectPcm: (sec: number) => CollectedPcmAudio;
-              stepTo: (ms: number) => Promise<void>;
+              stopAudio: () => void;
+              stepTo: (ms: number) => void;
             };
           })
         | null;
@@ -1106,33 +976,39 @@ export default function HtmlToVideoClient() {
 
       for (let w = 0; w < 40; w++) {
         if (iframeWin.__devntomExportBridge?.bootReady) break;
-        await new Promise((r) => setTimeout(r, 50));
+        await scheduler.wait(50);
       }
 
       if (iframeDoc.fonts?.ready) {
-        await Promise.race([
-          iframeDoc.fonts.ready,
-          new Promise((r) => setTimeout(r, 2500)),
-        ]);
+        await Promise.race([iframeDoc.fonts.ready, scheduler.wait(2500)]);
       }
-      await new Promise((r) => setTimeout(r, 90));
+      await scheduler.wait(60);
 
       const renderCanvas = document.createElement("canvas");
       renderCanvas.width = outW;
       renderCanvas.height = outH;
-      const ctx = renderCanvas.getContext("2d");
+      const ctx = renderCanvas.getContext("2d", { alpha: false });
       if (!ctx) throw new Error("Unable to initialize 2D output canvas.");
 
-      capturer = await createLiveIframeCapturer(iframeDoc, srcW, srcH, bgColor);
+      iframeWin.__devntomExportBridge?.stepTo(0);
+      capturer = await createLiveIframeCapturer(iframeDoc, srcW, srcH, bgColor, {
+        js,
+        css,
+        motion,
+      });
 
-      await iframeWin.__devntomExportBridge?.stepTo(0);
+      const engineNameMap: Record<string, string> = {
+        "canvas-direct": "Turbo Canvas",
+        "canvas-hybrid": "Turbo Canvas+DOM",
+        "modern-screenshot": "DOM Engine",
+        "html2canvas-pro": "Fallback DOM",
+      };
+      const readableEngine = engineNameMap[capturer.engine] || capturer.engine;
+      setEngineBadge(useRealtimeAudio ? `${readableEngine} + Audio` : readableEngine);
+
       const frame0Shot = await capturer.capture();
-      setEngineBadge(
-        useRealtimeAudio ? `${capturer.engine} + Audio` : capturer.engine
-      );
-
       drawCroppedCanvas(ctx, frame0Shot, srcW, srcH, outW, outH, crop, fitMode, bgColor);
-      const frame0Poster = renderCanvas.toDataURL("image/png");
+      const frame0Poster = renderCanvas.toDataURL("image/jpeg", 0.8);
       setPosterUrl(frame0Poster);
 
       const baseSlug = uploadedName
@@ -1145,30 +1021,90 @@ export default function HtmlToVideoClient() {
           : null;
 
       if (wcConfig) {
-        const videoChunks: Array<{ chunk: EncodedVideoChunk; meta?: EncodedVideoChunkMetadata }> = [];
+        const { Muxer, target, toBlob } = await createPagedMp4Stream();
+        const sampleRate = iframeWin.__devntomExportBridge?.getSampleRate() || 48000;
+        const audioCfg = useRealtimeAudio ? await pickWebCodecsAudioConfig(sampleRate) : null;
+
         let encoderFailure: Error | null = null;
+        let audioEncoder: AudioEncoder | null = null;
+        let encodedAudioSamples = 0;
+
+        const muxer = new Muxer({
+          target,
+          video: {
+            codec: wcConfig.muxerCodec,
+            width: outW,
+            height: outH,
+            frameRate: fps,
+          },
+          audio: audioCfg
+            ? {
+                codec: audioCfg.muxerCodec,
+                numberOfChannels: 2,
+                sampleRate,
+              }
+            : undefined,
+          fastStart: useRealtimeAudio || totalFrames > 1800 ? false : "in-memory",
+        });
+
         const encoder = new VideoEncoder({
           output: (chunk, meta) => {
-            videoChunks.push({ chunk, meta });
+            muxer.addVideoChunk(chunk, meta);
           },
           error: (err) => {
             encoderFailure = err instanceof Error ? err : new Error("VideoEncoder failed.");
           },
         });
-
         encoder.configure(wcConfig.encoderConfig);
+
+        if (audioCfg && iframeWin.__devntomExportBridge) {
+          audioEncoder = new AudioEncoder({
+            output: (chunk, meta) => {
+              muxer.addAudioChunk(chunk, meta);
+            },
+            error: () => {
+              // keep video export alive even if audio encoder hits glitch
+            },
+          });
+          audioEncoder.configure(audioCfg.encoderConfig);
+
+          iframeWin.__devntomExportBridge.setAudioBlockHandler((left, right, sr, offset) => {
+            if (!audioEncoder || audioEncoder.state !== "configured") return;
+            const blockSize = 1024;
+            for (let off = 0; off < left.length; off += blockSize) {
+              const count = Math.min(blockSize, left.length - off);
+              const planar = new Float32Array(count * 2);
+              planar.set(left.subarray(off, off + count), 0);
+              planar.set(right.subarray(off, off + count), count);
+              const audioData = new AudioData({
+                format: "f32-planar",
+                sampleRate: sr,
+                numberOfFrames: count,
+                numberOfChannels: 2,
+                timestamp: Math.round(((offset + off) / sr) * 1_000_000),
+                data: planar,
+              });
+              audioEncoder.encode(audioData);
+              audioData.close();
+              encodedAudioSamples += count;
+            }
+          });
+        }
 
         const frameDurationUs = Math.round(1_000_000 / fps);
         const keyInterval = Math.max(1, Math.round(fps * 2));
         const realStartMs = performance.now();
+        let lastUiUpdateMs = realStartMs;
 
         for (let i = 0; i < totalFrames; i++) {
           if (cancelRenderRef.current) {
             try {
               encoder.close();
+              audioEncoder?.close();
             } catch {
               // ignore
             }
+            iframeWin.__devntomExportBridge?.stopAudio();
             setExportStatus("idle");
             setProgressPct(0);
             return;
@@ -1180,15 +1116,13 @@ export default function HtmlToVideoClient() {
           if (useRealtimeAudio) {
             const waitMs = realStartMs + tSec * 1000 - performance.now();
             if (waitMs > 4) {
-              await new Promise((r) => setTimeout(r, waitMs));
+              await scheduler.wait(waitMs);
             }
           }
 
-          if (i % 3 === 0 || i === totalFrames - 1) setCurrentTime(tSec);
-
           let shotCanvas = frame0Shot;
           if (i > 0) {
-            await iframeWin.__devntomExportBridge?.stepTo(tSec * 1000);
+            iframeWin.__devntomExportBridge?.stepTo(tSec * 1000);
             shotCanvas = await capturer.capture();
           }
 
@@ -1202,95 +1136,62 @@ export default function HtmlToVideoClient() {
           frame.close();
 
           while (encoder.encodeQueueSize > 8 && !cancelRenderRef.current && !encoderFailure) {
-            await new Promise((r) => setTimeout(r, 10));
+            await scheduler.wait(6);
           }
 
-          setProgressPct(Math.round(((i + 1) / totalFrames) * 90));
+          const nowMs = performance.now();
+          if (nowMs - lastUiUpdateMs > 120 || i === totalFrames - 1) {
+            lastUiUpdateMs = nowMs;
+            const pct = Math.min(97, Math.round(((i + 1) / totalFrames) * 97));
+            setProgressPct(pct);
+            setProgressFrame({ current: i + 1, total: totalFrames });
+            if (i > 5) {
+              const elapsedSec = (nowMs - realStartMs) / 1000;
+              const estTotalSec = (elapsedSec / (i + 1)) * totalFrames;
+              const remSec = Math.max(0, Math.round(estTotalSec - elapsedSec));
+              setEtaText(remSec > 0 ? `~${formatClock(remSec)} left` : "Finalizing...");
+            }
+            if (typeof document !== "undefined") {
+              document.title = `[${pct}%] Creating MP4 · Devntom`;
+            }
+            // Yield via unthrottled Worker tick so Cancel button & tab remain responsive
+            await scheduler.wait(0);
+          } else if (i % 6 === 0 && typeof document !== "undefined" && document.hidden) {
+            await scheduler.wait(0);
+          }
         }
 
         if (encoderFailure) throw encoderFailure;
+        setEtaText("Saving MP4...");
         await encoder.flush();
         encoder.close();
 
-        // Collect captured SFX/HTML audio if realtime-audio mode ran
-        let audioChunks: Array<{ chunk: EncodedAudioChunk; meta?: EncodedAudioChunkMetadata }> = [];
-        let audioMuxConfig: { codec: "aac" | "opus"; numberOfChannels: number; sampleRate: number } | undefined;
-        let finalMimeLabel = wcConfig.label;
-
-        if (useRealtimeAudio && iframeWin.__devntomExportBridge) {
-          const pcm = iframeWin.__devntomExportBridge.collectPcm(duration);
-          if (pcm.hasAudioSignal && pcm.left.length > 0) {
-            const audioCfg = await pickWebCodecsAudioConfig(pcm.sampleRate);
-            if (audioCfg) {
-              const collectedAudio: Array<{ chunk: EncodedAudioChunk; meta?: EncodedAudioChunkMetadata }> = [];
-              let audioFail: Error | null = null;
-              const audioEncoder = new AudioEncoder({
-                output: (chunk, meta) => {
-                  collectedAudio.push({ chunk, meta });
-                },
-                error: (err) => {
-                  audioFail = err instanceof Error ? err : new Error("AudioEncoder failed.");
-                },
-              });
-              audioEncoder.configure(audioCfg.encoderConfig);
-
-              const blockSize = 1024;
-              for (let off = 0; off < pcm.left.length; off += blockSize) {
-                if (audioFail) break;
-                const count = Math.min(blockSize, pcm.left.length - off);
-                const planar = new Float32Array(count * 2);
-                planar.set(pcm.left.subarray(off, off + count), 0);
-                planar.set(pcm.right.subarray(off, off + count), count);
-                const audioData = new AudioData({
-                  format: "f32-planar",
-                  sampleRate: pcm.sampleRate,
-                  numberOfFrames: count,
-                  numberOfChannels: 2,
-                  timestamp: Math.round((off / pcm.sampleRate) * 1_000_000),
-                  data: planar,
-                });
-                audioEncoder.encode(audioData);
-                audioData.close();
-              }
-
-              await audioEncoder.flush();
-              audioEncoder.close();
-              if (!audioFail && collectedAudio.length > 0) {
-                audioChunks = collectedAudio;
-                audioMuxConfig = {
-                  codec: audioCfg.muxerCodec,
-                  numberOfChannels: 2,
-                  sampleRate: pcm.sampleRate,
-                };
-                finalMimeLabel = `MP4 (H.264 + ${audioCfg.muxerCodec.toUpperCase()})`;
-              }
-            }
+        if (audioEncoder && iframeWin.__devntomExportBridge) {
+          iframeWin.__devntomExportBridge.stopAudio();
+          if (encodedAudioSamples === 0) {
+            const silent = new Float32Array(1024 * 2);
+            const ad = new AudioData({
+              format: "f32-planar",
+              sampleRate,
+              numberOfFrames: 1024,
+              numberOfChannels: 2,
+              timestamp: 0,
+              data: silent,
+            });
+            audioEncoder.encode(ad);
+            ad.close();
           }
+          await audioEncoder.flush();
+          audioEncoder.close();
         }
 
-        const target = new ArrayBufferTarget();
-        const muxer = new Muxer({
-          target,
-          video: {
-            codec: wcConfig.muxerCodec,
-            width: outW,
-            height: outH,
-            frameRate: fps,
-          },
-          audio: audioMuxConfig,
-          fastStart: "in-memory",
-        });
-
-        for (const vc of videoChunks) {
-          muxer.addVideoChunk(vc.chunk, vc.meta);
-        }
-        for (const ac of audioChunks) {
-          muxer.addAudioChunk(ac.chunk, ac.meta);
-        }
         muxer.finalize();
+        const blob = toBlob();
+        const finalMimeLabel = audioCfg
+          ? `MP4 (H.264 + ${audioCfg.muxerCodec.toUpperCase()})`
+          : wcConfig.label;
 
-        const blob = new Blob([target.buffer], { type: "video/mp4" });
-        await finalizeAndPersistExport(
+        presentExportResult(
           blob,
           "mp4",
           finalMimeLabel,
@@ -1337,6 +1238,7 @@ export default function HtmlToVideoClient() {
       for (let i = 0; i < totalFrames; i++) {
         if (cancelRenderRef.current) {
           recorder.stop();
+          iframeWin.__devntomExportBridge?.stopAudio();
           setExportStatus("idle");
           setProgressPct(0);
           return;
@@ -1344,24 +1246,34 @@ export default function HtmlToVideoClient() {
         const tSec = totalFrames > 1 ? (i / (totalFrames - 1)) * duration : 0;
         const waitMs = recStartMs + tSec * 1000 - performance.now();
         if (waitMs > 4) {
-          await new Promise((r) => setTimeout(r, waitMs));
+          await scheduler.wait(waitMs);
+        } else if (i % 2 === 0) {
+          await scheduler.wait(0);
         }
-
-        if (i % 3 === 0 || i === totalFrames - 1) setCurrentTime(tSec);
 
         let shotCanvas = frame0Shot;
         if (i > 0) {
-          await iframeWin.__devntomExportBridge?.stepTo(tSec * 1000);
+          iframeWin.__devntomExportBridge?.stepTo(tSec * 1000);
           shotCanvas = await capturer.capture();
         }
         drawCroppedCanvas(ctx, shotCanvas, srcW, srcH, outW, outH, crop, fitMode, bgColor);
 
-        setProgressPct(Math.round(((i + 1) / totalFrames) * 95));
+        if (i % 5 === 0 || i === totalFrames - 1) {
+          const pct = Math.min(98, Math.round(((i + 1) / totalFrames) * 98));
+          setProgressPct(pct);
+          setProgressFrame({ current: i + 1, total: totalFrames });
+          const remSec = Math.max(0, Math.round(duration - tSec));
+          setEtaText(remSec > 0 ? `~${formatClock(remSec)} left` : "Finalizing...");
+          if (typeof document !== "undefined") {
+            document.title = `[${pct}%] Recording · Devntom`;
+          }
+        }
       }
 
       recorder.stop();
+      iframeWin.__devntomExportBridge?.stopAudio();
       const blob = await stopped;
-      await finalizeAndPersistExport(
+      presentExportResult(
         blob,
         chosen.ext,
         audioStream ? `${chosen.label} + Audio` : chosen.label,
@@ -1374,10 +1286,20 @@ export default function HtmlToVideoClient() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Conversion failed. Check HTML/CSS/JS syntax or try a shorter duration."
+          : "Conversion failed. Check HTML/CSS/JS syntax or try 720p Fast mode."
       );
       setExportStatus("error");
     } finally {
+      scheduler.dispose();
+      stopKeepAlive();
+      try {
+        await wakeLock?.release?.();
+      } catch {
+        // ignore
+      }
+      if (typeof document !== "undefined" && originalDocTitle) {
+        document.title = originalDocTitle;
+      }
       try {
         capturer?.dispose();
       } catch {
@@ -1397,7 +1319,6 @@ export default function HtmlToVideoClient() {
     css,
     duration,
     exportFormat,
-    finalizeAndPersistExport,
     fitMode,
     fps,
     headTags,
@@ -1408,59 +1329,11 @@ export default function HtmlToVideoClient() {
     outputSize.height,
     outputSize.width,
     paddingPx,
+    presentExportResult,
     sourceSize.height,
     sourceSize.width,
     uploadedName,
   ]);
-
-  const restoreProjectSnapshot = (item: DeviceVideoView) => {
-    const snap = item.projectSnapshot;
-    setUploadedName(item.title);
-    setHtml(snap.html);
-    setCss(snap.css);
-    setJs(snap.js);
-    setHeadTags(snap.headTags);
-    setBodyClass(snap.bodyClass);
-    setBodyStyle(snap.bodyStyle);
-    setBgColor(snap.bgColor);
-    setDuration(snap.duration);
-    setFormatId(snap.formatId);
-    setCrop(snap.crop);
-    if (typeof snap.audioEnabled === "boolean") {
-      setAudioEnabled(snap.audioEnabled);
-    }
-    setCurrentTime(0);
-    setIsPlaying(true);
-    setPreviewNonce((n) => n + 1);
-    setMobileTab("preview");
-  };
-
-  const playStoredVideo = (item: DeviceVideoView) => {
-    setPosterUrl(item.posterDataUrl);
-    setVideoOutput({
-      url: item.objectUrl,
-      sizeBytes: item.sizeBytes,
-      ext: item.ext,
-      mimeLabel: item.mimeLabel,
-      width: item.width,
-      height: item.height,
-      durationSec: item.durationSec,
-      fileName: item.fileName,
-    });
-    setExportStatus("done");
-  };
-
-  const removeStoredVideo = async (id: string) => {
-    await deleteDeviceExport(id);
-    await refreshDeviceLibrary();
-  };
-
-  const clearAllLocalStorageAndLibrary = async () => {
-    clearWorkspaceDraft();
-    await clearAllDeviceExports();
-    await refreshDeviceLibrary();
-    setLastSavedText("Cleared local device storage");
-  };
 
   const previewTransformStyle = useMemo(() => {
     const boxW = Math.max(100, fittedPreviewBox.w);
@@ -1497,23 +1370,22 @@ export default function HtmlToVideoClient() {
     );
   }, [fittedCropBox.h, fittedCropBox.w, sourceSize.height, sourceSize.width]);
 
-  const totalStoredBytes = useMemo(
-    () => savedVideos.reduce((acc, v) => acc + v.sizeBytes, 0),
-    [savedVideos]
-  );
+  const estimatedSizeMb = useMemo(() => {
+    return Math.max(0.2, (bitrateMbps * duration) / 8).toFixed(1);
+  }, [bitrateMbps, duration]);
 
-  // Panel 1: Simple Quick Setup
+  // Panel 1: Simple App Settings (up to 5 minutes)
   const setupPanelSection = (
-    <div className="rounded-xl border border-white/10 bg-[#050912] p-3.5 sm:p-4">
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
-        <p className="text-xs font-semibold text-sky-300">Video &amp; Audio Controls</p>
+    <div className="rounded-2xl border border-slate-700/50 bg-[#0B1426] p-4">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-700/50 pb-3">
+        <p className="text-sm font-bold text-white">Video &amp; Audio Controls</p>
         <button
           type="button"
           onClick={() => {
             setDesktopSideTab("code");
             setMobileTab("code");
           }}
-          className="text-xs font-medium text-sky-400 underline underline-offset-4 hover:text-white"
+          className="text-xs font-semibold text-sky-400 underline underline-offset-4 hover:text-sky-300"
         >
           Edit HTML / CSS / JS
         </button>
@@ -1521,80 +1393,134 @@ export default function HtmlToVideoClient() {
 
       <div className="mt-4 space-y-4">
         {/* Audio On / Off for HTML SFX & Web Audio */}
-        <div className="rounded-lg border border-white/10 bg-[#080F1E] p-3">
+        <div className="rounded-xl border border-slate-700/50 bg-[#101C34] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-semibold text-white">HTML Audio &amp; SFX</p>
-              <p className="mt-0.5 text-[11px] text-slate-400">
+              <p className="text-xs font-bold text-white">HTML Audio &amp; SFX</p>
+              <p className="mt-0.5 text-[11px] text-slate-300">
                 {htmlHasAudio
-                  ? "Audio elements / Web Audio detected in HTML"
-                  : "Captures <audio>, <video> & Web Audio SFX if added"}
+                  ? "Audio detected — records at 1× playback speed"
+                  : "No audio in scene — runs in Turbo fast mode"}
               </p>
             </div>
-            <div className="inline-flex rounded-lg border border-white/15 bg-[#050912] p-0.5">
+            <div className="inline-flex rounded-xl border border-slate-700 bg-[#091120] p-1">
               <button
                 type="button"
                 onClick={() => toggleAudio(true)}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs font-semibold transition ${
-                  audioEnabled ? "bg-[#007BFF] text-white" : "text-slate-300 hover:text-white"
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition ${
+                  audioEnabled ? "bg-emerald-500 text-[#03150E]" : "text-slate-300 hover:text-white"
                 }`}
               >
-                <Volume2 size={13} aria-hidden="true" />
+                <Volume2 size={14} aria-hidden="true" />
                 On
               </button>
               <button
                 type="button"
                 onClick={() => toggleAudio(false)}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs font-semibold transition ${
-                  !audioEnabled ? "bg-slate-700 text-white" : "text-slate-300 hover:text-white"
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition ${
+                  !audioEnabled ? "bg-slate-600 text-white" : "text-slate-300 hover:text-white"
                 }`}
               >
-                <VolumeX size={13} aria-hidden="true" />
+                <VolumeX size={14} aria-hidden="true" />
                 Off
               </button>
             </div>
           </div>
         </div>
 
-        {/* Easy Duration Buttons */}
-        <div>
-          <div className="flex items-center justify-between text-xs text-slate-300">
-            <span>Video Duration</span>
-            <span className="font-mono tabular-nums text-white">{duration} seconds</span>
+        {/* Duration up to 5 Minutes (300s) */}
+        <div className="rounded-xl border border-slate-700/50 bg-[#101C34] p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-bold text-white">
+              <Clock size={14} className="text-sky-400" aria-hidden="true" />
+              Video Length (up to 5 min)
+            </span>
+            <span className="font-mono font-semibold tabular-nums text-sky-300">
+              {formatClock(duration)} ({duration}s)
+            </span>
           </div>
-          <div className="mt-2 grid grid-cols-4 gap-2">
-            {[3, 5, 10, 15].map((sec) => (
-              <button
-                key={sec}
-                type="button"
-                onClick={() => setDuration(sec)}
-                className={`min-h-[42px] rounded-lg border font-mono text-xs font-semibold tabular-nums transition ${
-                  duration === sec
-                    ? "border-sky-400 bg-[#007BFF]/20 text-white"
-                    : "border-white/15 bg-[#060C18] text-slate-300 hover:border-white/30"
-                }`}
-              >
-                {sec}s
-              </button>
-            ))}
+
+          <div className="mt-2.5 grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+            {DURATION_CHIPS.map((chip) => {
+              const active = duration === chip.sec;
+              return (
+                <button
+                  key={chip.sec}
+                  type="button"
+                  onClick={() => setDuration(chip.sec)}
+                  className={`min-h-[40px] rounded-xl border font-mono text-xs font-bold tabular-nums transition ${
+                    active
+                      ? "border-sky-400 bg-sky-500/25 text-white"
+                      : "border-slate-700 bg-[#0A1324] text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-3 flex items-center gap-3">
+            <input
+              type="range"
+              aria-label="Duration slider in seconds"
+              min={1}
+              max={MAX_DURATION_SEC}
+              step={1}
+              value={duration}
+              onChange={(e) => setDuration(Number(e.target.value))}
+              className="h-7 flex-1 cursor-pointer accent-sky-400"
+            />
+            <input
+              type="number"
+              aria-label="Exact duration in seconds"
+              min={1}
+              max={MAX_DURATION_SEC}
+              step={1}
+              value={duration}
+              onChange={(e) =>
+                setDuration(Math.max(1, Math.min(MAX_DURATION_SEC, Math.round(Number(e.target.value) || 1))))
+              }
+              className="min-h-[42px] w-20 shrink-0 rounded-xl border border-slate-700 bg-[#0A1324] px-2.5 text-center font-mono text-sm sm:text-xs font-semibold tabular-nums text-white outline-none focus:border-sky-400"
+            />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="block text-xs text-slate-300">
-            Custom Seconds
-            <input
-              type="number"
-              min={1}
-              max={30}
-              step={0.5}
-              value={duration}
-              onChange={(e) => setDuration(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
-              className={`${controlInputCls} font-mono tabular-nums`}
-            />
-          </label>
+        {/* Resolution & Speed Mode */}
+        {formatId !== "custom" && (
+          <div>
+            <p className="text-xs font-semibold text-slate-200">Quality &amp; Render Speed</p>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setQualityPreset("720p")}
+                className={`min-h-[46px] rounded-xl border px-3 py-2 text-left transition ${
+                  qualityPreset === "720p"
+                    ? "border-sky-400 bg-sky-500/20 text-white"
+                    : "border-slate-700/70 bg-[#0A1324] text-slate-300 hover:border-slate-500"
+                }`}
+              >
+                <span className="block text-xs font-bold">720p Fast</span>
+                <span className="block text-[11px] text-slate-300">2× quicker for 1–5m</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setQualityPreset("1080p")}
+                className={`min-h-[46px] rounded-xl border px-3 py-2 text-left transition ${
+                  qualityPreset === "1080p"
+                    ? "border-sky-400 bg-sky-500/20 text-white"
+                    : "border-slate-700/70 bg-[#0A1324] text-slate-300 hover:border-slate-500"
+                }`}
+              >
+                <span className="block text-xs font-bold">1080p Full HD</span>
+                <span className="block text-[11px] text-slate-300">Sharpest detail</span>
+              </button>
+            </div>
+          </div>
+        )}
 
-          <label className="block text-xs text-slate-300">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-medium text-slate-200">
             Video Format
             <select
               value={exportFormat}
@@ -1606,48 +1532,34 @@ export default function HtmlToVideoClient() {
             </select>
           </label>
 
-          {formatId === "landscape" && (
-            <label className="block text-xs text-slate-300">
-              Landscape Resolution
-              <select
-                value={landscapeQuality}
-                onChange={(e) => setLandscapeQuality(e.target.value as "1080p" | "720p")}
-                className={controlInputCls}
-              >
-                <option value="1080p">Full HD (1920×1080)</option>
-                <option value="720p">HD Ready (1280×720)</option>
-              </select>
-            </label>
-          )}
-
-          <label className="block text-xs text-slate-300">
+          <label className="block text-xs font-medium text-slate-200">
             Smoothness (FPS)
             <select
               value={fps}
               onChange={(e) => setFps(Number(e.target.value))}
               className={controlInputCls}
             >
-              <option value={24}>24 fps (Film Look)</option>
+              <option value={24}>24 fps (Fastest · Film)</option>
               <option value={30}>30 fps (Standard Social)</option>
               <option value={60}>60 fps (Ultra Smooth)</option>
             </select>
           </label>
 
-          <label className="block text-xs text-slate-300">
-            Added Motion
+          <label className="block text-xs font-medium text-slate-200">
+            Added Camera Motion
             <select
               value={motion}
               onChange={(e) => setMotion(e.target.value as MotionStyle)}
               className={controlInputCls}
             >
-              <option value="none">None (Use HTML animations)</option>
+              <option value="none">None (Keep HTML animations)</option>
               <option value="fade">Gentle Fade In / Out</option>
               <option value="zoom-in">Slow Camera Zoom</option>
               <option value="slide-up">Smooth Slide-Up</option>
             </select>
           </label>
 
-          <label className="block text-xs text-slate-300">
+          <label className="block text-xs font-medium text-slate-200">
             Canvas Backdrop
             <div className="mt-1.5 flex items-center gap-2">
               <input
@@ -1655,22 +1567,24 @@ export default function HtmlToVideoClient() {
                 aria-label="Canvas background color"
                 value={bgColor}
                 onChange={(e) => setBgColor(e.target.value)}
-                className="h-11 w-12 shrink-0 cursor-pointer rounded border border-white/15 bg-transparent"
+                className="h-11 w-12 shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-transparent"
               />
               <input
                 value={bgColor}
                 onChange={(e) => setBgColor(e.target.value)}
-                className="min-h-[44px] w-full rounded-lg border border-white/15 bg-[#060C18] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-400"
+                className="min-h-[44px] w-full rounded-xl border border-slate-700/70 bg-[#0A1324] px-3 py-2 font-mono text-sm sm:text-xs text-white outline-none focus:border-sky-400"
               />
             </div>
           </label>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
-          <label className="block text-xs text-slate-300">
+        <div className="grid grid-cols-1 gap-3 border-t border-slate-700/50 pt-3 sm:grid-cols-2">
+          <label className="block text-xs text-slate-200">
             <span className="flex justify-between">
-              <span>Video Quality</span>
-              <span className="font-mono tabular-nums">{bitrateMbps} Mbps</span>
+              <span>Bitrate</span>
+              <span className="font-mono tabular-nums text-sky-300">
+                {bitrateMbps} Mbps (~{estimatedSizeMb} MB)
+              </span>
             </span>
             <input
               type="range"
@@ -1679,14 +1593,14 @@ export default function HtmlToVideoClient() {
               step={1}
               value={bitrateMbps}
               onChange={(e) => setBitrateMbps(Number(e.target.value))}
-              className="mt-2.5 h-6 w-full accent-[#007BFF]"
+              className="mt-2 h-7 w-full cursor-pointer accent-sky-400"
             />
           </label>
 
-          <label className="block text-xs text-slate-300">
+          <label className="block text-xs text-slate-200">
             <span className="flex justify-between">
-              <span>Frame Margin</span>
-              <span className="font-mono tabular-nums">{paddingPx}px</span>
+              <span>Outer Margin</span>
+              <span className="font-mono tabular-nums text-sky-300">{paddingPx}px</span>
             </span>
             <input
               type="range"
@@ -1695,7 +1609,7 @@ export default function HtmlToVideoClient() {
               step={4}
               value={paddingPx}
               onChange={(e) => setPaddingPx(Number(e.target.value))}
-              className="mt-2.5 h-6 w-full accent-[#007BFF]"
+              className="mt-2 h-7 w-full cursor-pointer accent-sky-400"
             />
           </label>
         </div>
@@ -1703,22 +1617,22 @@ export default function HtmlToVideoClient() {
     </div>
   );
 
-  // Panel 2: Interactive Cropper
+  // Panel 2: Interactive Cropper (mirror iframe only rendered when Crop tab is visible)
   const cropControlsSection = (
-    <div className="rounded-xl border border-white/10 bg-[#050912] p-3.5 sm:p-4">
+    <div className="rounded-2xl border border-slate-700/50 bg-[#0B1426] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-xs font-semibold text-sky-300">
-          <Crop size={14} aria-hidden="true" />
+        <p className="flex items-center gap-2 text-sm font-bold text-white">
+          <Crop size={15} className="text-sky-400" aria-hidden="true" />
           Frame &amp; Custom Cropping
         </p>
-        <span className="font-mono text-[11px] tabular-nums text-slate-400">
+        <span className="font-mono text-[11px] tabular-nums text-slate-300">
           {Math.round((crop.w / 100) * sourceSize.width)}×{Math.round((crop.h / 100) * sourceSize.height)} px
         </span>
       </div>
 
       {formatId === "custom" && (
-        <div className="mt-3.5 grid grid-cols-2 gap-3 border-b border-white/10 pb-3.5">
-          <label className="block text-xs text-slate-300">
+        <div className="mt-3.5 grid grid-cols-2 gap-3 border-b border-slate-700/50 pb-3.5">
+          <label className="block text-xs text-slate-200">
             Output Width (px)
             <input
               type="number"
@@ -1730,7 +1644,7 @@ export default function HtmlToVideoClient() {
               className={`${controlInputCls} font-mono tabular-nums`}
             />
           </label>
-          <label className="block text-xs text-slate-300">
+          <label className="block text-xs text-slate-200">
             Output Height (px)
             <input
               type="number"
@@ -1746,7 +1660,7 @@ export default function HtmlToVideoClient() {
       )}
 
       <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="block text-xs text-slate-300">
+        <label className="block text-xs font-medium text-slate-200">
           HTML Layout Viewport
           <select
             value={sourceMode}
@@ -1760,7 +1674,7 @@ export default function HtmlToVideoClient() {
           </select>
         </label>
 
-        <label className="block text-xs text-slate-300">
+        <label className="block text-xs font-medium text-slate-200">
           Crop Fit Mode
           <select
             value={fitMode}
@@ -1775,14 +1689,14 @@ export default function HtmlToVideoClient() {
 
       <div className="mt-4">
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-slate-300">
-          <span>Drag corners to frame crop region</span>
+          <span>Drag corners to frame region</span>
           <button
             type="button"
             onClick={() => setLockCropAspect((v) => !v)}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border px-2.5 text-[11px] font-medium transition ${
+            className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border px-3 text-xs font-semibold transition ${
               lockCropAspect
-                ? "border-sky-400/50 bg-sky-500/15 text-sky-200"
-                : "border-white/15 bg-white/[0.04] text-slate-300"
+                ? "border-sky-400/60 bg-sky-500/20 text-sky-200"
+                : "border-slate-700 bg-[#101C34] text-slate-300"
             }`}
           >
             {lockCropAspect ? <Lock size={12} aria-hidden="true" /> : <Unlock size={12} aria-hidden="true" />}
@@ -1792,11 +1706,11 @@ export default function HtmlToVideoClient() {
 
         <div
           ref={cropOuterRef}
-          className="flex min-h-[180px] items-center justify-center rounded-lg border border-white/10 bg-[#02050B] p-2.5 sm:p-3"
+          className="flex min-h-[180px] items-center justify-center rounded-xl border border-slate-700/60 bg-[#040812] p-3"
         >
           <div
             ref={cropStageRef}
-            className="relative overflow-hidden rounded border border-white/15 select-none"
+            className="relative overflow-hidden rounded-lg border border-slate-700 select-none"
             style={{
               width: `${fittedCropBox.w}px`,
               height: `${fittedCropBox.h}px`,
@@ -1804,19 +1718,21 @@ export default function HtmlToVideoClient() {
               backgroundColor: bgColor,
             }}
           >
-            <iframe
-              key={`crop-${previewNonce}`}
-              title="HTML crop area preview"
-              sandbox="allow-scripts allow-same-origin"
-              srcDoc={previewSrcDoc}
-              className="pointer-events-none block border-0"
-              style={{
-                width: `${sourceSize.width}px`,
-                height: `${sourceSize.height}px`,
-                transformOrigin: "top left",
-                transform: `scale(${cropMirrorScale.toFixed(6)})`,
-              }}
-            />
+            {cropActiveInUi && (
+              <iframe
+                key={`crop-${previewNonce}`}
+                title="HTML crop area preview"
+                sandbox="allow-scripts allow-same-origin"
+                srcDoc={previewSrcDoc}
+                className="pointer-events-none block border-0"
+                style={{
+                  width: `${sourceSize.width}px`,
+                  height: `${sourceSize.height}px`,
+                  transformOrigin: "top left",
+                  transform: `scale(${cropMirrorScale.toFixed(6)})`,
+                }}
+              />
+            )}
 
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-black/45" />
 
@@ -1876,7 +1792,7 @@ export default function HtmlToVideoClient() {
               step={1}
               value={crop.x}
               onChange={(e) => setCrop((c) => clampCrop({ ...c, x: Number(e.target.value) }))}
-              className="mt-1.5 h-6 w-full accent-[#007BFF]"
+              className="mt-1.5 h-6 w-full accent-sky-400"
             />
           </label>
           <label className="block text-[11px] text-slate-300">
@@ -1891,7 +1807,7 @@ export default function HtmlToVideoClient() {
               step={1}
               value={crop.y}
               onChange={(e) => setCrop((c) => clampCrop({ ...c, y: Number(e.target.value) }))}
-              className="mt-1.5 h-6 w-full accent-[#007BFF]"
+              className="mt-1.5 h-6 w-full accent-sky-400"
             />
           </label>
           <label className="block text-[11px] text-slate-300">
@@ -1914,7 +1830,7 @@ export default function HtmlToVideoClient() {
                   return clampCrop({ ...c, w: nextW, h: (nextW * srcRatio) / ratio });
                 });
               }}
-              className="mt-1.5 h-6 w-full accent-[#007BFF]"
+              className="mt-1.5 h-6 w-full accent-sky-400"
             />
           </label>
           <label className="block text-[11px] text-slate-300">
@@ -1937,7 +1853,7 @@ export default function HtmlToVideoClient() {
                   return clampCrop({ ...c, h: nextH, w: (nextH * ratio) / srcRatio });
                 });
               }}
-              className="mt-1.5 h-6 w-full accent-[#007BFF]"
+              className="mt-1.5 h-6 w-full accent-sky-400"
             />
           </label>
         </div>
@@ -1955,14 +1871,14 @@ export default function HtmlToVideoClient() {
                 )
               )
             }
-            className="min-h-[40px] whitespace-nowrap shrink-0 rounded-md border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:border-sky-400"
+            className="min-h-[42px] whitespace-nowrap shrink-0 rounded-xl border border-slate-700 bg-[#101C34] px-3.5 text-xs font-semibold text-slate-200 transition hover:border-sky-400"
           >
             Center Aspect Crop
           </button>
           <button
             type="button"
             onClick={() => setCrop({ x: 0, y: 0, w: 100, h: 100 })}
-            className="min-h-[40px] whitespace-nowrap shrink-0 rounded-md border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:border-sky-400"
+            className="min-h-[42px] whitespace-nowrap shrink-0 rounded-xl border border-slate-700 bg-[#101C34] px-3.5 text-xs font-semibold text-slate-200 transition hover:border-sky-400"
           >
             Reset Full Frame
           </button>
@@ -1971,10 +1887,10 @@ export default function HtmlToVideoClient() {
     </div>
   );
 
-  // Panel 3: HTML / CSS / JS / Head Code Editor
+  // Panel 3: Code Editor
   const codeEditorSection = (
-    <div className="rounded-xl border border-white/10 bg-[#050912] p-3 sm:p-3.5">
-      <div className="mb-3 grid grid-cols-4 gap-1 rounded-lg bg-white/[0.06] p-1 sm:inline-flex">
+    <div className="rounded-2xl border border-slate-700/50 bg-[#0B1426] p-3.5 sm:p-4">
+      <div className="mb-3 grid grid-cols-4 gap-1 rounded-xl bg-[#070D19] p-1 sm:inline-flex">
         {(
           [
             ["html", "HTML"],
@@ -1987,11 +1903,11 @@ export default function HtmlToVideoClient() {
             key={id}
             type="button"
             onClick={() => setCodeTab(id)}
-            className={`inline-flex min-h-[38px] items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition sm:px-3 ${
-              codeTab === id ? "bg-[#007BFF] text-white" : "text-slate-300 hover:text-white"
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-bold transition sm:px-3 ${
+              codeTab === id ? "bg-[#0284C7] text-white" : "text-slate-300 hover:text-white"
             }`}
           >
-            {id === "html" && <Code2 size={12} className="hidden sm:inline" aria-hidden="true" />}
+            {id === "html" && <Code2 size={13} className="hidden sm:inline" aria-hidden="true" />}
             {label}
           </button>
         ))}
@@ -2004,7 +1920,7 @@ export default function HtmlToVideoClient() {
           onChange={(e) => setHtml(e.target.value)}
           rows={10}
           spellCheck={false}
-          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-sky-100 outline-none focus:border-sky-400"
+          className="w-full resize-y rounded-xl border border-slate-700/70 bg-[#070E1C] p-3 font-mono text-sm sm:text-xs leading-relaxed text-sky-100 outline-none focus:border-sky-400"
           placeholder="<div>Paste HTML markup or drop a complete .html file...</div>"
         />
       )}
@@ -2016,7 +1932,7 @@ export default function HtmlToVideoClient() {
           onChange={(e) => setCss(e.target.value)}
           rows={10}
           spellCheck={false}
-          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-emerald-100 outline-none focus:border-sky-400"
+          className="w-full resize-y rounded-xl border border-slate-700/70 bg-[#070E1C] p-3 font-mono text-sm sm:text-xs leading-relaxed text-emerald-100 outline-none focus:border-sky-400"
           placeholder=".stage { background: #050E1F; color: #fff; }"
         />
       )}
@@ -2028,7 +1944,7 @@ export default function HtmlToVideoClient() {
           onChange={(e) => setJs(e.target.value)}
           rows={10}
           spellCheck={false}
-          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-amber-100 outline-none focus:border-sky-400"
+          className="w-full resize-y rounded-xl border border-slate-700/70 bg-[#070E1C] p-3 font-mono text-sm sm:text-xs leading-relaxed text-amber-100 outline-none focus:border-sky-400"
           placeholder="// JavaScript requestAnimationFrame, Canvas 2D/WebGL, AudioContext SFX..."
         />
       )}
@@ -2040,29 +1956,19 @@ export default function HtmlToVideoClient() {
           onChange={(e) => setHeadTags(e.target.value)}
           rows={10}
           spellCheck={false}
-          className="w-full resize-y rounded-lg border border-white/10 bg-[#080F1E] p-3 font-mono text-xs leading-relaxed text-slate-200 outline-none focus:border-sky-400"
+          className="w-full resize-y rounded-xl border border-slate-700/70 bg-[#070E1C] p-3 font-mono text-sm sm:text-xs leading-relaxed text-slate-200 outline-none focus:border-sky-400"
           placeholder='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?..." />'
         />
       )}
 
-      <p className="mt-2 font-mono text-[11px] text-slate-400">
-        Supports HTML, CSS, JS, Canvas, &lt;audio&gt;, and Web Audio SFX · Auto-saved locally
+      <p className="mt-2 text-[11px] text-slate-400">
+        Supports HTML, CSS, JS, Canvas, &lt;audio&gt;, and Web Audio SFX · Stays strictly in active memory
       </p>
     </div>
   );
 
   return (
-    <div
-      onDragOver={(e) => {
-        e.preventDefault();
-        setIsDragOver(true);
-      }}
-      onDragLeave={() => setIsDragOver(false)}
-      onDrop={handleFileDrop}
-      className={`overflow-x-hidden rounded-xl border bg-[#0A1220] p-3 shadow-[0_24px_80px_rgba(2,5,11,0.5)] transition sm:rounded-2xl sm:p-5 lg:p-6 ${
-        isDragOver ? "border-sky-400 ring-2 ring-sky-400/30" : "border-white/10"
-      }`}
-    >
+    <div className="space-y-4 sm:space-y-5">
       <input
         ref={fileInputRef}
         type="file"
@@ -2071,42 +1977,56 @@ export default function HtmlToVideoClient() {
         className="hidden"
       />
 
-      {/* Step 1: Compact Mobile-Friendly Upload Bar + Single Starter Template */}
-      <div className="rounded-xl border border-dashed border-sky-400/35 bg-[#050912] p-3 sm:p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-sky-400/30 bg-sky-500/15 text-sky-400 sm:h-11 sm:w-11 sm:rounded-xl">
-              <FileCode2 size={18} aria-hidden="true" />
+      {/* SEPARATE UPLOAD SPACE — Elevated clean dropzone separated from studio controls */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragOver(true);
+        }}
+        onDragLeave={() => setIsDragOver(false)}
+        onDrop={handleFileDrop}
+        className={`rounded-2xl border p-3.5 transition sm:rounded-3xl sm:p-5 ${
+          isDragOver
+            ? "border-sky-400 bg-[#102446] ring-2 ring-sky-400/35"
+            : "border-sky-400/25 bg-[#0C182F]"
+        }`}
+      >
+        <div className="flex flex-col gap-3.5 rounded-xl border-2 border-dashed border-sky-400/35 bg-[#071123] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:rounded-2xl sm:p-4">
+          <div className="flex items-start gap-3 sm:items-center">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sky-500/20 text-sky-400">
+              <FileCode2 size={22} aria-hidden="true" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-white sm:text-sm">
-                {uploadedName ? `Loaded: ${uploadedName}` : "Drop any .html file here (supports CSS, JS & SFX)"}
+              <p className="truncate text-sm font-bold text-white sm:text-base">
+                {uploadedName
+                  ? `Loaded: ${uploadedName}${uploadedBytes ? ` (${formatBytes(uploadedBytes)})` : ""}`
+                  : "Upload your .html file"}
               </p>
-              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400 sm:text-xs">
-                <span className="inline-flex items-center gap-1">
-                  <HardDrive size={11} className="text-emerald-400" aria-hidden="true" />
-                  {lastSavedText}
-                </span>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
+                <span>CSS, JavaScript, Canvas &amp; SFX ready</span>
                 <span aria-hidden="true">·</span>
-                <span>Starter: {CANVAS_ORBIT_TEMPLATE.name}</span>
+                <span className="inline-flex items-center gap-1 text-emerald-300">
+                  <ShieldCheck size={12} aria-hidden="true" />
+                  Zero website storage used
+                </span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-[#007BFF] px-4 text-xs font-semibold text-white transition hover:bg-[#0062D1] sm:flex-initial"
+              className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#0284C7] px-5 text-xs font-bold text-white shadow-md shadow-sky-950/50 transition hover:bg-[#0EA5E9] active:scale-[0.99] sm:flex-initial sm:text-sm"
             >
-              <Upload size={14} aria-hidden="true" />
-              Choose .html File
+              <Upload size={15} aria-hidden="true" />
+              {uploadedName ? "Change File" : "Choose .html"}
             </button>
             <button
               type="button"
               onClick={resetStarterTemplate}
-              title="Reset to Canvas Orbit Grid"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:border-sky-400 hover:text-white"
+              title="Load Canvas Orbit Grid demo"
+              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-slate-600/80 bg-[#101D36] px-3.5 text-xs font-semibold text-slate-200 transition hover:border-sky-400 hover:text-white"
             >
               <RotateCcw size={14} aria-hidden="true" />
               <span>Canvas Orbit Grid</span>
@@ -2115,513 +2035,450 @@ export default function HtmlToVideoClient() {
         </div>
       </div>
 
-      {/* Step 2: Output Size Presets (Reels selected by default) */}
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:grid-cols-4">
-        {[
-          { id: "reels" as const, title: "Reels", dims: "9:16 · 1080×1920", Icon: Smartphone },
-          {
-            id: "landscape" as const,
-            title: "Landscape",
-            dims: landscapeQuality === "720p" ? "16:9 · 1280×720" : "16:9 · 1920×1080",
-            Icon: Monitor,
-          },
-          { id: "square" as const, title: "Square", dims: "1:1 · 1080×1080", Icon: Square },
-          { id: "custom" as const, title: "Custom Crop", dims: `${evenPx(customW)}×${evenPx(customH)}`, Icon: Crop },
-        ].map(({ id, title, dims, Icon }) => {
-          const active = formatId === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => selectFormat(id)}
-              className={`flex min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition sm:min-h-[52px] sm:gap-2.5 sm:px-3 ${
-                active
-                  ? "border-sky-400 bg-[#007BFF]/20 text-white"
-                  : "border-white/10 bg-[#050912] text-slate-300 hover:border-white/25 hover:text-white"
-              }`}
-            >
-              <Icon
-                size={15}
-                className={`shrink-0 ${active ? "text-sky-400" : "text-slate-400"}`}
-                aria-hidden="true"
-              />
-              <span className="min-w-0">
-                <span className="block truncate text-xs font-semibold">{title}</span>
-                <span className="block truncate font-mono text-[10px] tabular-nums text-slate-400 sm:text-[11px]">
-                  {dims}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Mobile Section Switcher (< lg) */}
-      <div className="mt-3 grid grid-cols-4 gap-1 rounded-xl border border-white/10 bg-[#050912] p-1 lg:hidden">
-        {[
-          { id: "preview" as const, label: "Preview", Icon: Play },
-          { id: "setup" as const, label: "Setup", Icon: SlidersHorizontal },
-          { id: "crop" as const, label: "Crop", Icon: Crop },
-          { id: "code" as const, label: "Code", Icon: Code2 },
-        ].map(({ id, label, Icon }) => {
-          const active = mobileTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setMobileTab(id)}
-              className={`flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 text-[11px] font-medium transition ${
-                active ? "bg-[#007BFF] text-white" : "text-slate-300 hover:text-white"
-              }`}
-            >
-              <Icon size={15} aria-hidden="true" />
-              <span className="whitespace-nowrap">{label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Main Responsive Workbench */}
-      <div className="mt-3 grid gap-4 sm:mt-4 sm:gap-5 lg:grid-cols-12">
-        {/* LEFT: Setup / Crop / Code */}
-        <div
-          className={`flex flex-col gap-4 lg:col-span-5 ${
-            mobileTab === "preview" ? "hidden lg:flex" : "flex"
-          }`}
-        >
-          <div className="hidden grid-cols-3 gap-1 rounded-xl border border-white/10 bg-[#050912] p-1 lg:grid">
-            {[
-              { id: "setup" as const, label: "Quick Setup", Icon: SlidersHorizontal },
-              { id: "crop" as const, label: "Custom Crop", Icon: Crop },
-              { id: "code" as const, label: "HTML / CSS / JS", Icon: Code2 },
-            ].map(({ id, label, Icon }) => (
+      {/* MAIN STUDIO WORKBENCH (App-like mobile layout & clean cool-slate color hierarchy) */}
+      <div className="overflow-x-hidden rounded-2xl border border-slate-700/60 bg-[#0E172A] p-3.5 shadow-[0_24px_80px_rgba(2,5,11,0.55)] sm:rounded-3xl sm:p-5 lg:p-6">
+        {/* Ratio Cards (Reels selected by default) */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-2.5">
+          {[
+            {
+              id: "reels" as const,
+              title: "Reels",
+              dims: qualityPreset === "720p" ? "9:16 · 720×1280" : "9:16 · 1080×1920",
+              Icon: Smartphone,
+            },
+            {
+              id: "landscape" as const,
+              title: "Landscape",
+              dims: qualityPreset === "720p" ? "16:9 · 1280×720" : "16:9 · 1920×1080",
+              Icon: Monitor,
+            },
+            {
+              id: "square" as const,
+              title: "Square",
+              dims: qualityPreset === "720p" ? "1:1 · 720×720" : "1:1 · 1080×1080",
+              Icon: Square,
+            },
+            {
+              id: "custom" as const,
+              title: "Custom",
+              dims: `${evenPx(customW)}×${evenPx(customH)}`,
+              Icon: Crop,
+            },
+          ].map(({ id, title, dims, Icon }) => {
+            const active = formatId === id;
+            return (
               <button
                 key={id}
                 type="button"
-                onClick={() => setDesktopSideTab(id)}
-                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2 text-xs font-semibold transition ${
-                  desktopSideTab === id
-                    ? "bg-[#007BFF] text-white"
-                    : "text-slate-300 hover:text-white"
+                onClick={() => selectFormat(id)}
+                className={`flex min-h-[52px] items-center gap-2.5 rounded-2xl border px-3 py-2 text-left transition active:scale-[0.99] ${
+                  active
+                    ? "border-sky-400 bg-sky-500/20 text-white shadow-sm"
+                    : "border-slate-700/60 bg-[#091120] text-slate-300 hover:border-slate-500 hover:text-white"
                 }`}
               >
-                <Icon size={14} aria-hidden="true" />
-                {label}
+                <Icon
+                  size={16}
+                  className={`shrink-0 ${active ? "text-sky-300" : "text-slate-400"}`}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0">
+                  <span className="block truncate text-xs font-bold sm:text-sm">{title}</span>
+                  <span className="block truncate font-mono text-[10px] tabular-nums text-slate-300 sm:text-[11px]">
+                    {dims}
+                  </span>
+                </span>
               </button>
-            ))}
-          </div>
-
-          <div className={`${mobileTab === "setup" ? "block" : "hidden"} ${desktopSideTab === "setup" ? "lg:block" : "lg:hidden"}`}>
-            {setupPanelSection}
-          </div>
-          <div className={`${mobileTab === "crop" ? "block" : "hidden"} ${desktopSideTab === "crop" ? "lg:block" : "lg:hidden"}`}>
-            {cropControlsSection}
-          </div>
-          <div className={`${mobileTab === "code" ? "block" : "hidden"} ${desktopSideTab === "code" ? "lg:block" : "lg:hidden"}`}>
-            {codeEditorSection}
-          </div>
+            );
+          })}
         </div>
 
-        {/* RIGHT: Live Interactive Preview Stage + Timeline */}
-        <div
-          className={`flex flex-col gap-3 sm:gap-4 lg:col-span-7 ${
-            mobileTab === "preview" ? "flex" : "hidden lg:flex"
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300 sm:gap-2 sm:text-xs">
-              <span className="font-semibold text-white">{outputSize.label}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                {outputSize.width}×{outputSize.height}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{fps} fps</span>
-              {isCropActive && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums text-sky-300">Cropped</span>
-                </>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        {/* Mobile App Navigation Bar (< lg) */}
+        <div className="mt-3 grid grid-cols-4 gap-1.5 rounded-2xl border border-slate-700/60 bg-[#091120] p-1.5 lg:hidden">
+          {[
+            { id: "preview" as const, label: "Preview", Icon: Play },
+            { id: "setup" as const, label: "Settings", Icon: SlidersHorizontal },
+            { id: "crop" as const, label: "Crop", Icon: Crop },
+            { id: "code" as const, label: "Code", Icon: Code2 },
+          ].map(({ id, label, Icon }) => {
+            const active = mobileTab === id;
+            return (
               <button
+                key={id}
                 type="button"
-                onClick={() => toggleAudio()}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 text-xs font-medium transition sm:min-h-[40px] sm:px-3 ${
-                  audioEnabled
-                    ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
-                    : "border-white/15 bg-white/[0.04] text-slate-300 hover:text-white"
+                onClick={() => setMobileTab(id)}
+                className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 text-[11px] font-bold transition ${
+                  active ? "bg-[#0284C7] text-white shadow" : "text-slate-300 hover:text-white"
                 }`}
               >
-                {audioEnabled ? <Volume2 size={13} aria-hidden="true" /> : <VolumeX size={13} aria-hidden="true" />}
-                {audioEnabled ? "Audio On" : "Audio Off"}
+                <Icon size={16} aria-hidden="true" />
+                <span className="whitespace-nowrap">{label}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setShowSafeGrid((v) => !v)}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 text-xs font-medium transition sm:min-h-[40px] sm:px-3 ${
-                  showSafeGrid
-                    ? "border-sky-400 bg-sky-500/20 text-sky-200"
-                    : "border-white/15 bg-white/[0.04] text-slate-300 hover:text-white"
-                }`}
-              >
-                <Grid size={13} aria-hidden="true" />
-                Guides
-              </button>
-              <button
-                type="button"
-                onClick={downloadPoster}
-                className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 text-xs font-medium text-slate-200 transition hover:border-sky-400 hover:text-white sm:min-h-[40px] sm:px-3"
-              >
-                <ImageIcon size={13} aria-hidden="true" />
-                PNG
-              </button>
-            </div>
-          </div>
+            );
+          })}
+        </div>
 
+        {/* Main Responsive Workbench */}
+        <div className="mt-3.5 grid gap-4 sm:mt-4 sm:gap-5 lg:grid-cols-12">
+          {/* LEFT: Settings / Crop / Code */}
           <div
-            ref={previewOuterRef}
-            className="relative flex min-h-[260px] items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[#04070E] p-2.5 sm:min-h-[360px] sm:p-5"
+            className={`flex flex-col gap-4 lg:col-span-5 ${
+              mobileTab === "preview" ? "hidden lg:flex" : "flex"
+            }`}
           >
-            <div
-              className="relative overflow-hidden rounded-lg shadow-2xl"
-              style={{
-                backgroundColor: bgColor,
-                width: `${fittedPreviewBox.w}px`,
-                height: `${fittedPreviewBox.h}px`,
-              }}
-            >
-              <iframe
-                key={`preview-${previewNonce}`}
-                ref={previewIframeRef}
-                onLoad={handlePreviewIframeLoad}
-                title="Live HTML, CSS, JS & Audio Preview"
-                sandbox="allow-scripts allow-same-origin"
-                srcDoc={previewSrcDoc}
-                className="block border-0"
-                style={previewTransformStyle}
-              />
-              {showSafeGrid && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-[8%] border border-dashed border-sky-400/70"
-                >
-                  <div className="absolute inset-x-0 top-1/2 h-px bg-sky-400/30" />
-                  <div className="absolute inset-y-0 left-1/2 w-px bg-sky-400/30" />
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Controllable Player Transport Deck */}
-          <div className="rounded-xl border border-white/10 bg-[#050912] p-3 sm:p-4">
-            <div className="flex items-center gap-2.5 sm:gap-3">
-              <div className="min-w-0 flex-1">
-                <input
-                  type="range"
-                  aria-label="Timeline scrubber"
-                  min={0}
-                  max={duration}
-                  step={1 / Math.max(1, fps)}
-                  value={Math.min(duration, Math.max(0, currentTime))}
-                  disabled={exportStatus === "rendering"}
-                  onChange={(e) => seekPreview(Number(e.target.value), false)}
-                  className="h-7 w-full cursor-pointer accent-[#007BFF]"
-                />
-              </div>
-
-              <div className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-200 sm:text-xs">
-                <span>
-                  {currentTime.toFixed(2)}s / {duration.toFixed(2)}s
-                </span>
-                <span className="hidden text-slate-500 sm:inline" aria-hidden="true">·</span>
-                <span className="hidden text-slate-400 sm:inline">
-                  F {Math.min(Math.round(duration * fps), Math.round(currentTime * fps))}/{Math.round(duration * fps)}
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-              <div className="flex items-center gap-1.5">
+            <div className="hidden grid-cols-3 gap-1 rounded-2xl border border-slate-700/60 bg-[#091120] p-1 lg:grid">
+              {[
+                { id: "setup" as const, label: "Settings", Icon: SlidersHorizontal },
+                { id: "crop" as const, label: "Crop", Icon: Crop },
+                { id: "code" as const, label: "Code", Icon: Code2 },
+              ].map(({ id, label, Icon }) => (
                 <button
+                  key={id}
                   type="button"
-                  disabled={exportStatus === "rendering"}
-                  onClick={jumpToStart}
-                  title="Jump to start (0.00s)"
-                  aria-label="Jump to start"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
-                >
-                  <SkipBack size={15} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  disabled={exportStatus === "rendering"}
-                  onClick={() => stepFrame(-1)}
-                  title="Step back 1 frame (Left Arrow)"
-                  aria-label="Step backward 1 frame"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
-                >
-                  <ChevronLeft size={16} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  disabled={exportStatus === "rendering"}
-                  onClick={togglePlay}
-                  title={isPlaying ? "Pause preview (Space)" : "Play preview (Space)"}
-                  className="inline-flex h-10 min-w-[92px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-white px-3.5 text-xs font-bold text-[#0B1F3B] transition hover:bg-sky-300 disabled:opacity-50"
-                  aria-label={isPlaying ? "Pause preview" : "Play preview"}
-                >
-                  {isPlaying ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
-                  {isPlaying ? "Pause" : "Play"}
-                </button>
-                <button
-                  type="button"
-                  disabled={exportStatus === "rendering"}
-                  onClick={() => stepFrame(1)}
-                  title="Step forward 1 frame (Right Arrow)"
-                  aria-label="Step forward 1 frame"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
-                >
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  disabled={exportStatus === "rendering"}
-                  onClick={restartPreview}
-                  title="Restart preview from beginning"
-                  aria-label="Restart preview"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
-                >
-                  <RotateCcw size={14} aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={exportStatus === "rendering"}
-                  onClick={cyclePlaybackRate}
-                  title="Cycle preview playback speed"
-                  className="inline-flex h-10 min-w-[54px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-white/15 bg-white/[0.04] px-2.5 font-mono text-xs font-semibold tabular-nums text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
-                >
-                  {playbackRate}×
-                </button>
-                <button
-                  type="button"
-                  disabled={exportStatus === "rendering"}
-                  onClick={() => setLoopPlayback((v) => !v)}
-                  title={loopPlayback ? "Loop enabled" : "Stop at end"}
-                  className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-medium transition disabled:opacity-50 ${
-                    loopPlayback
-                      ? "border-sky-400/50 bg-sky-500/15 text-sky-200"
-                      : "border-white/15 bg-white/[0.04] text-slate-300 hover:text-white"
+                  onClick={() => setDesktopSideTab(id)}
+                  className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl px-2 text-xs font-bold transition ${
+                    desktopSideTab === id
+                      ? "bg-[#0284C7] text-white shadow"
+                      : "text-slate-300 hover:text-white"
                   }`}
                 >
-                  <Repeat size={13} aria-hidden="true" />
-                  <span>{loopPlayback ? "Loop On" : "Loop Off"}</span>
+                  <Icon size={14} aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className={`${mobileTab === "setup" ? "block" : "hidden"} ${desktopSideTab === "setup" ? "lg:block" : "lg:hidden"}`}>
+              {setupPanelSection}
+            </div>
+            <div className={`${mobileTab === "crop" ? "block" : "hidden"} ${desktopSideTab === "crop" ? "lg:block" : "lg:hidden"}`}>
+              {cropControlsSection}
+            </div>
+            <div className={`${mobileTab === "code" ? "block" : "hidden"} ${desktopSideTab === "code" ? "lg:block" : "lg:hidden"}`}>
+              {codeEditorSection}
+            </div>
+          </div>
+
+          {/* RIGHT: Live Preview Cinema Stage + App Transport */}
+          <div
+            className={`flex flex-col gap-3 sm:gap-4 lg:col-span-7 ${
+              mobileTab === "preview" ? "flex" : "hidden lg:flex"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
+                <span className="font-bold text-white">{outputSize.label}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">
+                  {outputSize.width}×{outputSize.height}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">{fps} fps</span>
+                {isCropActive && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-sky-300">Cropped</span>
+                  </>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => toggleAudio()}
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border px-3 text-xs font-semibold transition ${
+                    audioEnabled
+                      ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                      : "border-slate-700 bg-[#091120] text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {audioEnabled ? <Volume2 size={14} aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}
+                  {audioEnabled ? "Audio On" : "Audio Off"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSafeGrid((v) => !v)}
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border px-3 text-xs font-semibold transition ${
+                    showSafeGrid
+                      ? "border-sky-400 bg-sky-500/20 text-sky-200"
+                      : "border-slate-700 bg-[#091120] text-slate-300 hover:text-white"
+                  }`}
+                >
+                  <Grid size={14} aria-hidden="true" />
+                  Guides
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadPoster}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-slate-700 bg-[#091120] px-3 text-xs font-semibold text-slate-200 transition hover:border-sky-400 hover:text-white"
+                >
+                  <ImageIcon size={14} aria-hidden="true" />
+                  PNG
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      </div>
 
-      {/* Step 3: Export Action Bar */}
-      <div className="mt-4 rounded-xl border border-white/10 bg-[#050912] p-3.5 sm:mt-5 sm:p-4">
-        {exportStatus === "rendering" ? (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-            <div className="min-w-0 flex-1">
-              <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
-                <span className="truncate font-medium text-sky-300">
-                  Creating {exportFormat.toUpperCase()} ({outputSize.width}×{outputSize.height})
-                  {engineBadge ? ` · ${engineBadge}` : ""}
-                </span>
-                <span className="shrink-0 font-mono tabular-nums text-white">{progressPct}%</span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
-                <div
-                  className="h-full rounded-full bg-[#007BFF] transition-all duration-150"
-                  style={{ width: `${progressPct}%` }}
+            <div
+              ref={previewOuterRef}
+              className="relative flex min-h-[250px] items-center justify-center overflow-hidden rounded-2xl border border-slate-700/60 bg-[#03060D] p-3 sm:min-h-[350px] sm:p-5"
+            >
+              <div
+                className="relative overflow-hidden rounded-xl shadow-2xl"
+                style={{
+                  backgroundColor: bgColor,
+                  width: `${fittedPreviewBox.w}px`,
+                  height: `${fittedPreviewBox.h}px`,
+                }}
+              >
+                <iframe
+                  key={`preview-${previewNonce}`}
+                  ref={previewIframeRef}
+                  onLoad={handlePreviewIframeLoad}
+                  title="Live HTML, CSS, JS & Audio Preview"
+                  sandbox="allow-scripts allow-same-origin"
+                  srcDoc={previewSrcDoc}
+                  className="block border-0"
+                  style={previewTransformStyle}
                 />
+                {showSafeGrid && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-[8%] border border-dashed border-sky-400/70"
+                  >
+                    <div className="absolute inset-x-0 top-1/2 h-px bg-sky-400/30" />
+                    <div className="absolute inset-y-0 left-1/2 w-px bg-sky-400/30" />
+                  </div>
+                )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                cancelRenderRef.current = true;
-              }}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-rose-400/50 bg-rose-500/15 px-5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
-            >
-              <Square size={12} aria-hidden="true" />
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="font-mono text-[11px] tabular-nums text-slate-400 sm:text-xs">
-              {outputSize.width}×{outputSize.height} · {duration}s · {fps} fps ·{" "}
-              {audioEnabled ? "Audio On" : "Audio Off"} · {exportFormat.toUpperCase()}
-            </p>
-            <button
-              type="button"
-              onClick={startConversion}
-              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#007BFF] px-6 text-sm font-semibold text-white transition hover:bg-[#0062D1] active:scale-[0.99] sm:w-auto"
-            >
-              <Film size={16} aria-hidden="true" />
-              Create {exportFormat.toUpperCase()} Video
-            </button>
-          </div>
-        )}
 
-        {exportStatus === "error" && errorMsg && (
-          <p role="alert" className="mt-3 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200">
-            {errorMsg}
-          </p>
-        )}
-      </div>
+            {/* Controllable App Player Transport */}
+            <div className="rounded-2xl border border-slate-700/50 bg-[#091120] p-3 sm:p-4">
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <input
+                    type="range"
+                    aria-label="Timeline scrubber"
+                    min={0}
+                    max={duration}
+                    step={1 / Math.max(1, fps)}
+                    value={Math.min(duration, Math.max(0, currentTime))}
+                    disabled={exportStatus === "rendering"}
+                    onChange={(e) => seekPreview(Number(e.target.value), false)}
+                    className="h-7 w-full cursor-pointer accent-sky-400"
+                  />
+                </div>
 
-      {/* Rendered Output Card */}
-      {videoOutput && exportStatus === "done" && (
-        <div className="mt-4 rounded-xl border border-emerald-400/35 bg-[#041825] p-3.5 sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300 sm:text-sm">
-              <Check size={16} aria-hidden="true" />
-              Saved on this device — {videoOutput.mimeLabel}
+                <div className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold tabular-nums text-slate-200">
+                  {formatPreciseClock(currentTime)} / {formatClock(duration)}
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={exportStatus === "rendering"}
+                    onClick={jumpToStart}
+                    title="Jump to start"
+                    aria-label="Jump to start"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-[#101C34] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                  >
+                    <SkipBack size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportStatus === "rendering"}
+                    onClick={() => stepFrame(-1)}
+                    title="Step back 1 frame"
+                    aria-label="Step backward 1 frame"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-[#101C34] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                  >
+                    <ChevronLeft size={17} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportStatus === "rendering"}
+                    onClick={togglePlay}
+                    className="inline-flex h-11 min-w-[96px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white px-4 text-xs font-extrabold text-[#091120] shadow transition hover:bg-sky-300 disabled:opacity-50"
+                    aria-label={isPlaying ? "Pause preview" : "Play preview"}
+                  >
+                    {isPlaying ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+                    {isPlaying ? "Pause" : "Play"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportStatus === "rendering"}
+                    onClick={() => stepFrame(1)}
+                    title="Step forward 1 frame"
+                    aria-label="Step forward 1 frame"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-[#101C34] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                  >
+                    <ChevronRight size={17} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportStatus === "rendering"}
+                    onClick={restartPreview}
+                    title="Restart preview"
+                    aria-label="Restart preview"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-[#101C34] text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                  >
+                    <RotateCcw size={15} aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={exportStatus === "rendering"}
+                    onClick={cyclePlaybackRate}
+                    title="Cycle playback speed"
+                    className="inline-flex h-11 min-w-[54px] shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-slate-700 bg-[#101C34] px-2.5 font-mono text-xs font-bold tabular-nums text-slate-200 transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                  >
+                    {playbackRate}×
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportStatus === "rendering"}
+                    onClick={() => setLoopPlayback((v) => !v)}
+                    className={`inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition disabled:opacity-50 ${
+                      loopPlayback
+                        ? "border-sky-400/50 bg-sky-500/20 text-sky-200"
+                        : "border-slate-700 bg-[#101C34] text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    <Repeat size={13} aria-hidden="true" />
+                    <span>{loopPlayback ? "Loop" : "Once"}</span>
+                  </button>
+                </div>
+              </div>
             </div>
-            <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-slate-300 sm:text-xs">
-              <span>{videoOutput.width}×{videoOutput.height}</span>
-              <span aria-hidden="true">·</span>
-              <span>{videoOutput.durationSec}s</span>
-              <span aria-hidden="true">·</span>
-              <span>{formatBytes(videoOutput.sizeBytes)}</span>
-            </div>
-          </div>
-
-          <video
-            src={videoOutput.url}
-            poster={posterUrl || undefined}
-            controls
-            playsInline
-            loop
-            className="mt-3 max-h-[340px] w-full rounded-lg bg-black"
-          />
-
-          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <a
-              href={videoOutput.url}
-              download={videoOutput.fileName}
-              className="inline-flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#10B981] px-6 text-xs font-bold text-[#02050B] transition hover:bg-[#34D399]"
-            >
-              <Download size={14} aria-hidden="true" />
-              Download .{videoOutput.ext.toUpperCase()} Video
-            </a>
-            <button
-              type="button"
-              onClick={startConversion}
-              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-white/20 px-5 text-xs font-medium text-white transition hover:bg-white/10"
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-              Re-render
-            </button>
           </div>
         </div>
-      )}
 
-      {/* Local Device Saved Library (IndexedDB) */}
-      <div className="mt-4 rounded-xl border border-white/10 bg-[#050912] p-3.5 sm:mt-5 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-xs font-semibold text-white sm:text-sm">
-              <HardDrive size={15} className="text-sky-400" aria-hidden="true" />
-              Saved on this device
-            </h2>
-            <p className="mt-0.5 text-[11px] text-slate-400 sm:text-xs">
-              {savedVideos.length > 0
-                ? `${savedVideos.length} rendered video${savedVideos.length === 1 ? "" : "s"} · ${formatBytes(totalStoredBytes)} stored locally in browser IndexedDB`
-                : "Your exported MP4 renders and HTML edits stay saved privately in your browser between visits."}
+        {/* Export Action Bar */}
+        <div className="mt-4 rounded-2xl border border-slate-700/60 bg-[#091120] p-4 sm:mt-5">
+          {exportStatus === "rendering" ? (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+              <div className="min-w-0 flex-1">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="truncate font-bold text-sky-300">
+                    Converting {exportFormat.toUpperCase()} ({outputSize.width}×{outputSize.height})
+                    {engineBadge ? ` · ${engineBadge}` : ""}
+                  </span>
+                  <span className="shrink-0 font-mono font-bold tabular-nums text-white">
+                    {progressPct}% · Frame {progressFrame.current}/{progressFrame.total}
+                    {etaText ? ` · ${etaText}` : ""}
+                  </span>
+                </div>
+                <div className="h-3 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-sky-400 transition-all duration-150"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <p className="mt-2 text-[11px] text-slate-300">
+                  Running in active tab memory — keeps converting even if you switch tabs while this page stays open.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  cancelRenderRef.current = true;
+                }}
+                className="inline-flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-rose-400/50 bg-rose-500/15 px-5 text-xs font-bold text-rose-200 transition hover:bg-rose-500/25"
+              >
+                <Square size={12} aria-hidden="true" />
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="font-mono text-xs font-semibold tabular-nums text-white">
+                  {outputSize.width}×{outputSize.height} · {formatClock(duration)} · {fps} fps ·{" "}
+                  {audioEnabled ? "Audio On" : "Audio Off"} · {exportFormat.toUpperCase()}
+                </p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300">
+                  <Zap size={12} className="text-sky-400" aria-hidden="true" />
+                  <span>
+                    {audioEnabled && htmlHasAudio
+                      ? "Live Audio Capture (1× speed · works in background tab)"
+                      : "Turbo Fast Engine (works in background tab · ~" + estimatedSizeMb + " MB)"}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={startConversion}
+                className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#0284C7] px-6 text-sm font-bold text-white shadow-lg shadow-sky-950/60 transition hover:bg-[#0EA5E9] active:scale-[0.99] sm:w-auto"
+              >
+                <Film size={17} aria-hidden="true" />
+                Create {exportFormat.toUpperCase()} Video
+              </button>
+            </div>
+          )}
+
+          {exportStatus === "error" && errorMsg && (
+            <p role="alert" className="mt-3 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200">
+              {errorMsg}
             </p>
-          </div>
-
-          {(savedVideos.length > 0 || uploadedName) && (
-            <button
-              type="button"
-              onClick={() => void clearAllLocalStorageAndLibrary()}
-              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-white/15 bg-white/[0.04] px-3 text-xs font-medium text-slate-300 transition hover:border-rose-400/50 hover:text-rose-200"
-            >
-              <Trash2 size={13} aria-hidden="true" />
-              Clear device data
-            </button>
           )}
         </div>
 
-        {savedVideos.length > 0 && (
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {savedVideos.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#0A1220] p-3"
-              >
-                <div className="flex items-start gap-3">
-                  {item.posterDataUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={item.posterDataUrl}
-                      alt={`${item.title} frame`}
-                      className="h-14 w-16 shrink-0 rounded-md border border-white/10 bg-black object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-14 w-16 shrink-0 items-center justify-center rounded-md border border-white/10 bg-black text-slate-500">
-                      <Film size={18} aria-hidden="true" />
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-semibold text-white">{item.title}</p>
-                    <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-400">
-                      {item.width}×{item.height} · {item.durationSec}s · {formatBytes(item.sizeBytes)}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">
-                      {formatRelativeTime(item.createdAt)}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2.5">
-                  <button
-                    type="button"
-                    onClick={() => playStoredVideo(item)}
-                    className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 rounded-md border border-white/15 bg-white/[0.04] px-2.5 text-[11px] font-medium text-white hover:border-sky-400"
-                  >
-                    <Play size={11} aria-hidden="true" />
-                    Preview
-                  </button>
-                  <a
-                    href={item.objectUrl}
-                    download={item.fileName}
-                    className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 rounded-md bg-emerald-500/20 px-2.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30"
-                  >
-                    <Download size={11} aria-hidden="true" />
-                    .{item.ext.toUpperCase()}
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => restoreProjectSnapshot(item)}
-                    className="inline-flex min-h-[38px] items-center justify-center rounded-md border border-white/15 px-2.5 text-[11px] font-medium text-slate-300 hover:text-white"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${item.title}`}
-                    onClick={() => void removeStoredVideo(item.id)}
-                    className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-md border border-white/10 text-slate-400 hover:border-rose-400/40 hover:text-rose-300"
-                  >
-                    <Trash2 size={12} aria-hidden="true" />
-                  </button>
-                </div>
+        {/* Ready Video Result Card (Ephemeral RAM only — direct device download) */}
+        {videoOutput && exportStatus === "done" && (
+          <div className="mt-4 rounded-2xl border border-emerald-400/40 bg-[#051C19] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-300 sm:text-sm">
+                <Check size={16} aria-hidden="true" />
+                Ready to download — {videoOutput.mimeLabel}
               </div>
-            ))}
+              <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-slate-200">
+                <span>{videoOutput.width}×{videoOutput.height}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatClock(videoOutput.durationSec)}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatBytes(videoOutput.sizeBytes)}</span>
+              </div>
+            </div>
+
+            <video
+              src={videoOutput.url}
+              poster={posterUrl || undefined}
+              controls
+              playsInline
+              loop
+              className="mt-3 max-h-[340px] w-full rounded-xl bg-black"
+            />
+
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <a
+                href={videoOutput.url}
+                download={videoOutput.fileName}
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#10B981] px-6 text-sm font-extrabold text-[#03150E] transition hover:bg-[#34D399]"
+              >
+                <Download size={16} aria-hidden="true" />
+                Download .{videoOutput.ext.toUpperCase()} Video
+              </a>
+              <button
+                type="button"
+                onClick={startConversion}
+                className="inline-flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-white/20 px-5 text-xs font-semibold text-white transition hover:bg-white/10"
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+                Re-render
+              </button>
+              <button
+                type="button"
+                onClick={clearRenderedOutput}
+                className="inline-flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-white/15 px-4 text-xs font-medium text-slate-300 transition hover:border-rose-400/50 hover:text-rose-200 sm:ml-auto"
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                Clear Video
+              </button>
+            </div>
           </div>
         )}
       </div>

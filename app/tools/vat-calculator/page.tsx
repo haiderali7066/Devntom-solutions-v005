@@ -2,14 +2,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { VAT_COUNTRIES } from './vat-countries';
 import ConversionFunnel from '@/components/ConversionFunnel';
+import RelatedToolsAndGuides from '../RelatedToolsAndGuides';
 import { SITE, BRAND, SPEAKABLE_SPEC, breadcrumbList, faqPageNode, toJsonLdScript } from '@/lib/seo-schema';
 
 const URL = `${SITE}/tools/vat-calculator`;
 
 export const metadata: Metadata = {
-  title: 'VAT Calculator – Saudi Arabia, UAE, Pakistan, Bahrain, Oman & Australia',
+  title: 'VAT & GST Calculator by Country',
   description:
-    'Free VAT, GST and sales tax calculators for Saudi Arabia (15%), UAE (5%), Pakistan (18%), Bahrain (10%), Oman (5%) and Australia (10%). Add or remove tax in seconds.',
+    'Free VAT, GST, and sales tax calculators for Saudi Arabia (15%), UAE (5%), Pakistan (18%), Bahrain (10%), Oman (5%), and Australia (10%). Add or remove tax fast.',
   keywords: [
     'VAT calculator',
     'GST calculator',
@@ -20,8 +21,14 @@ export const metadata: Metadata = {
     'Pakistan 18% GST calculator',
   ],
   alternates: { canonical: '/tools/vat-calculator' },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1, 'max-video-preview': -1 },
+  },
   openGraph: {
     type: 'website',
+    locale: 'en_US',
     url: URL,
     siteName: BRAND,
     title: `VAT, GST & Sales Tax Calculators | ${BRAND}`,
@@ -30,6 +37,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
+    site: '@DevntomS18433',
     title: `VAT, GST & Sales Tax Calculators | ${BRAND}`,
     description: 'Free VAT and sales tax calculators for six countries. Add or remove tax in seconds.',
     images: ['/og-tools.png'],
@@ -58,10 +66,11 @@ const ld = {
       '@type': 'CollectionPage',
       '@id': `${URL}#webpage`,
       url: URL,
-      name: `VAT, GST & Sales Tax Calculators | ${BRAND}`,
+      name: `VAT & GST Calculator by Country | ${BRAND}`,
       description:
         'Free VAT, GST and sales tax calculators for Saudi Arabia, UAE, Pakistan, Bahrain, Oman and Australia.',
       speakable: SPEAKABLE_SPEC,
+      inLanguage: 'en',
       isPartOf: { '@id': `${SITE}/#website` },
       publisher: { '@id': `${SITE}/#organization` },
       breadcrumb: { '@id': `${URL}#breadcrumb` },
@@ -92,12 +101,17 @@ export default function Page() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: toJsonLdScript(ld) }}
       />
-      <div className="mx-auto max-w-5xl px-5 pb-24 pt-32">
+      <div className="mx-auto max-w-5xl px-5 pb-20 pt-32">
+        <nav aria-label="Breadcrumb" className="mb-6 text-sm text-slate-400">
+          <Link href="/" className="hover:text-sky-400">Home</Link> /{' '}
+          <Link href="/tools" className="hover:text-sky-400">Tools</Link> /{' '}
+          <span className="text-slate-200">VAT Calculator</span>
+        </nav>
         <h1 className="text-4xl font-black tracking-[-0.03em] sm:text-6xl">
           VAT, GST &amp; <span className="text-sky-400">Sales Tax Calculators</span>
         </h1>
         <p className="mt-5 max-w-2xl text-lg text-slate-300">
-          Choose your country to add or remove tax at the correct standard rate.
+          Choose your country to add or remove tax at the correct standard rate, with local currency rounding.
         </p>
         <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {VAT_COUNTRIES.map((c) => (
@@ -115,7 +129,45 @@ export default function Page() {
         </div>
       </div>
 
-      <section className="mx-auto max-w-5xl px-5 py-20" aria-label="VAT calculator FAQs">
+      <section className="mx-auto max-w-5xl px-5 pb-8" aria-label="Quick VAT summary and rate table">
+        <div data-aeo-summary="true" className="rounded-2xl border border-white/10 bg-white/[0.04] p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-400">Quick tax summary</p>
+          <p className="mt-2 text-base leading-relaxed text-slate-200">
+            Our country VAT and GST calculators compute net, tax, and gross invoice amounts locally in your browser across Saudi Arabia (15% SAR), UAE (5% AED), Bahrain (10% BHD, 3 decimals), Oman (5% OMR, 3 decimals), Pakistan (18% PKR), and Australia (10% AUD).
+          </p>
+        </div>
+
+        <div className="mt-8 overflow-x-auto rounded-2xl border border-white/10 bg-white/[0.02]">
+          <table className="w-full min-w-[520px] text-left text-sm">
+            <thead className="border-b border-white/10 text-xs uppercase tracking-wider text-slate-400">
+              <tr>
+                <th className="px-5 py-3.5">Country</th>
+                <th className="px-5 py-3.5">Tax</th>
+                <th className="px-5 py-3.5">Standard Rate</th>
+                <th className="px-5 py-3.5">Currency</th>
+                <th className="px-5 py-3.5">Authority</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/10 text-slate-300">
+              {VAT_COUNTRIES.map((c) => (
+                <tr key={c.slug}>
+                  <td className="px-5 py-3.5 font-semibold text-white">
+                    <Link href={`/tools/vat-calculator/${c.slug}`} className="hover:text-sky-400 hover:underline">
+                      {c.name}
+                    </Link>
+                  </td>
+                  <td className="px-5 py-3.5">{c.taxName}</td>
+                  <td className="px-5 py-3.5 font-mono text-sky-400">{c.rate}%</td>
+                  <td className="px-5 py-3.5 font-mono">{c.currency}</td>
+                  <td className="px-5 py-3.5 text-slate-400">{c.authority}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-5xl px-5 py-16" aria-label="VAT calculator FAQs">
         <h2 className="text-3xl font-black tracking-tight text-white">VAT &amp; GST calculator FAQs</h2>
         <div className="mt-8 space-y-3">
           {vatHubFaqs.map(([q, a]) => (
@@ -126,6 +178,18 @@ export default function Page() {
           ))}
         </div>
       </section>
+
+      <RelatedToolsAndGuides
+        dark
+        tools={[
+          { href: '/tools/zatca-qr-code-generator', title: 'ZATCA QR Code Generator', description: 'Encode Saudi e-invoice totals and 15% VAT amounts into compliant TLV Base64 QR codes.' },
+          { href: '/tools/invoice-margin-calculator', title: 'Margin & Invoice Calculator', description: 'Work backward from target gross profit margin and apply VAT or GST cleanly.' },
+        ]}
+        guides={[
+          { href: '/blog/multi-currency-and-vat-checkout-engineering', title: 'Multi-currency & VAT checkouts for KSA, UAE, PK & UK', description: 'Handling 3-decimal currencies, ZATCA QR receipts, and tax rounding accurately.' },
+          { href: '/blog/zatca-e-invoicing-qr-codes-explained', title: 'ZATCA e-invoicing QR codes explained', description: 'How Tag-Length-Value and Base64 encoding work on Saudi simplified tax invoices.' },
+        ]}
+      />
 
       <ConversionFunnel
         eyebrow="Custom billing & tax"

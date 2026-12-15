@@ -1,6 +1,3 @@
-import html2canvas from "html2canvas-pro";
-import { createContext, destroyContext, domToCanvas, type Context } from "modern-screenshot";
-
 export type MotionStyle = "none" | "fade" | "zoom-in" | "slide-up";
 export type FitMode = "cover" | "contain";
 export type ExportFormat = "mp4" | "webm";
@@ -78,6 +75,121 @@ export function detectHtmlAudioPotential(
   return /<\s*(audio|video)\b|AudioContext|webkitAudioContext|new\s+Audio\b|createOscillator|createBufferSource|createMediaElementSource|Howl\b|Tone\.|\.play\s*\(/i.test(
     combined
   );
+}
+
+/**
+ * Unthrottled scheduler powered by a tiny inline Web Worker so video conversion
+ * keeps running smoothly even when the user switches to another browser tab.
+ */
+export function createBackgroundScheduler() {
+  let worker: Worker | null = null;
+  let workerUrl: string | null = null;
+  let nextId = 1;
+  const pending = new Map<number, () => void>();
+
+  if (typeof Worker !== "undefined") {
+    try {
+      const code =
+        "self.onmessage=function(e){var id=e.data.id,ms=e.data.ms;if(ms<=0){self.postMessage(id);}else{setTimeout(function(){self.postMessage(id);},ms);}};";
+      const blob = new Blob([code], { type: "application/javascript" });
+      workerUrl = URL.createObjectURL(blob);
+      worker = new Worker(workerUrl);
+      worker.onmessage = (ev: MessageEvent<number>) => {
+        const cb = pending.get(ev.data);
+        if (cb) {
+          pending.delete(ev.data);
+          cb();
+        }
+      };
+    } catch {
+      worker = null;
+    }
+  }
+
+  const wait = (ms = 0): Promise<void> =>
+    new Promise((resolve) => {
+      if (worker) {
+        const id = nextId++;
+        pending.set(id, resolve);
+        worker.postMessage({ id, ms: Math.max(0, ms) });
+      } else if (ms <= 0 && typeof MessageChannel !== "undefined") {
+        const ch = new MessageChannel();
+        ch.port1.onmessage = () => {
+          ch.port1.close();
+          ch.port2.close();
+          resolve();
+        };
+        ch.port2.postMessage(null);
+      } else {
+        setTimeout(resolve, Math.max(0, ms));
+      }
+    });
+
+  const dispose = () => {
+    if (worker) {
+      worker.terminate();
+      worker = null;
+    }
+    if (workerUrl) {
+      URL.revokeObjectURL(workerUrl);
+      workerUrl = null;
+    }
+    for (const resolve of pending.values()) resolve();
+    pending.clear();
+  };
+
+  return { wait, dispose };
+}
+
+/**
+ * Starts a silent AudioContext keep-alive during active conversion so Chromium
+ * and Safari exempt the open tab from aggressive background throttling/freezing.
+ */
+export function startSilentKeepAlive(): () => void {
+  if (typeof window === "undefined") return () => {};
+  const NativeAC =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!NativeAC) return () => {};
+
+  let ctx: AudioContext | null = null;
+  let osc: OscillatorNode | null = null;
+  let gain: GainNode | null = null;
+
+  try {
+    ctx = new NativeAC();
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch(() => {});
+    }
+    osc = ctx.createOscillator();
+    gain = ctx.createGain();
+    osc.frequency.value = 1;
+    gain.gain.value = 0.00001; // -100 dB, completely inaudible
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+  } catch {
+    return () => {};
+  }
+
+  return () => {
+    try {
+      osc?.stop();
+      osc?.disconnect();
+    } catch {
+      // ignore
+    }
+    try {
+      gain?.disconnect();
+    } catch {
+      // ignore
+    }
+    try {
+      void ctx?.close().catch(() => {});
+    } catch {
+      // ignore
+    }
+  };
 }
 
 /**
@@ -259,7 +371,6 @@ export function buildLivePreviewSrcDoc(opts: {
         return origGC.call(this, t, attrs);
       };
 
-      // Audio on/off gate for Web Audio API (SFX/synths) and HTMLMediaElement (<audio>/<video>/new Audio)
       window.__devntomAudioEnabled = ${opts.audioEnabled ? "true" : "false"};
       var mediaRegistry = new Set();
       var masterGains = [];
@@ -328,7 +439,6 @@ export function buildLivePreviewSrcDoc(opts: {
         });
       };
 
-      // ---- Controllable Unified Preview Timeline Clock (rAF, timers, performance.now, CSS, media) ----
       var durationSec = ${Math.max(0.5, opts.durationSec)};
       var durationMs = durationSec * 1000;
       var baseEpoch = Date.now();
@@ -338,12 +448,7 @@ export function buildLivePreviewSrcDoc(opts: {
       var loopEnabled = ${startLoop ? "true" : "false"};
 
       var nativePerfNow = window.performance.now.bind(window.performance);
-      var nativeSetTimeout = window.setTimeout.bind(window);
-      var nativeClearTimeout = window.clearTimeout.bind(window);
-      var nativeSetInterval = window.setInterval.bind(window);
-      var nativeClearInterval = window.clearInterval.bind(window);
       var nativeRAF = window.requestAnimationFrame.bind(window);
-      var nativeCAF = window.cancelAnimationFrame.bind(window);
 
       var nextRafId = 1;
       var nextTimerId = 1;
@@ -466,7 +571,7 @@ export function buildLivePreviewSrcDoc(opts: {
 
       function notifyParent(force) {
         var nowHost = nativePerfNow();
-        if (!force && nowHost - lastNotifyTick < 32) return;
+        if (!force && nowHost - lastNotifyTick < 40) return;
         lastNotifyTick = nowHost;
         try {
           if (window.parent && window.parent !== window) {
@@ -609,8 +714,8 @@ function utf8ToBase64(str: string): string {
 
 /**
  * Builds export sandbox document:
- * - "virtual": steps JS timers/rAF/animations deterministically (fast offline render, silent)
- * - "realtime-audio": captures Web Audio API SFX + <audio>/<video>/new Audio into PCM buffers + MediaStream
+ * - "virtual": synchronous virtual clock stepping (turbo offline render, works in background tabs)
+ * - "realtime-audio": captures Web Audio API SFX + <audio>/<video>/new Audio into live PCM blocks + MediaStream
  */
 export function buildExportSandboxSrcDoc(opts: {
   html: string;
@@ -719,9 +824,10 @@ export function buildExportSandboxSrcDoc(opts: {
       var mixerGain = null;
       var mediaStreamDest = null;
       var scriptCollector = null;
+      var audioBlockHandler = null;
+      var audioFrameOffset = 0;
       var leftChunks = [];
       var rightChunks = [];
-      var totalAudioFrames = 0;
       var hasAudioSignal = false;
       var hookedMedia = new WeakSet();
       var nativeConnect = typeof AudioNode !== "undefined" ? AudioNode.prototype.connect : null;
@@ -744,7 +850,6 @@ export function buildExportSandboxSrcDoc(opts: {
           mediaStreamDest = sharedCtx.createMediaStreamDestination();
           nativeConnect.call(mixerGain, mediaStreamDest);
 
-          // Record raw stereo PCM chunks cleanly while routing silent monitoring to destination
           if (typeof sharedCtx.createScriptProcessor === "function") {
             scriptCollector = sharedCtx.createScriptProcessor(4096, 2, 2);
             scriptCollector.__devntomMixer = true;
@@ -767,9 +872,13 @@ export function buildExportSandboxSrcDoc(opts: {
                   }
                 }
               }
-              leftChunks.push(copyL);
-              rightChunks.push(copyR);
-              totalAudioFrames += copyL.length;
+              if (audioBlockHandler) {
+                audioBlockHandler(copyL, copyR, sharedCtx ? sharedCtx.sampleRate : 48000, audioFrameOffset);
+                audioFrameOffset += copyL.length;
+              } else {
+                leftChunks.push(copyL);
+                rightChunks.push(copyR);
+              }
             };
 
             nativeConnect.call(mixerGain, scriptCollector);
@@ -796,9 +905,7 @@ export function buildExportSandboxSrcDoc(opts: {
           var srcNode = ctx.createMediaElementSource(el);
           nativeConnect.call(srcNode, mixerGain);
           hasAudioSignal = true;
-        } catch (e) {
-          // Cross-origin without CORS or already routed
-        }
+        } catch (e) {}
       }
 
       function installRealtimeAudioHooks() {
@@ -939,8 +1046,38 @@ export function buildExportSandboxSrcDoc(opts: {
       window.__devntomExportBridge = {
         bootReady: false,
         mode: mode,
+        getSampleRate: function() {
+          return sharedCtx ? sharedCtx.sampleRate : 48000;
+        },
+        setAudioBlockHandler: function(fn) {
+          audioBlockHandler = fn;
+          if (fn && leftChunks.length > 0) {
+            var sr = sharedCtx ? sharedCtx.sampleRate : 48000;
+            for (var i = 0; i < leftChunks.length; i++) {
+              fn(leftChunks[i], rightChunks[i] || leftChunks[i], sr, audioFrameOffset);
+              audioFrameOffset += leftChunks[i].length;
+            }
+            leftChunks = [];
+            rightChunks = [];
+          }
+        },
         getAudioStream: function() {
           return mediaStreamDest ? mediaStreamDest.stream : null;
+        },
+        stopAudio: function() {
+          audioBlockHandler = null;
+          leftChunks = [];
+          rightChunks = [];
+          try {
+            if (scriptCollector) scriptCollector.disconnect();
+            if (mixerGain) mixerGain.disconnect();
+          } catch (e) {}
+          document.querySelectorAll("audio, video").forEach(function(el) {
+            try { el.pause(); } catch (e) {}
+          });
+          try {
+            if (sharedCtx && sharedCtx.state !== "closed") sharedCtx.close();
+          } catch (e) {}
         },
         collectPcm: function(targetSec) {
           var sr = sharedCtx ? sharedCtx.sampleRate : 48000;
@@ -956,6 +1093,8 @@ export function buildExportSandboxSrcDoc(opts: {
             right.set(rc.subarray(0, take), offset);
             offset += take;
           }
+          leftChunks = [];
+          rightChunks = [];
           try {
             if (scriptCollector) scriptCollector.disconnect();
             if (mixerGain) mixerGain.disconnect();
@@ -970,7 +1109,8 @@ export function buildExportSandboxSrcDoc(opts: {
             hasAudioSignal: hasAudioSignal
           };
         },
-        stepTo: async function(targetMs) {
+        // Synchronous virtual frame step (zero nativeRAF blocking -> runs fast & even in background tabs)
+        stepTo: function(targetMs) {
           if (mode === "realtime-audio") {
             syncTimelineState(targetMs, false);
             return;
@@ -989,9 +1129,6 @@ export function buildExportSandboxSrcDoc(opts: {
           try {
             window.dispatchEvent(new CustomEvent("devntom:seek", { detail: { timeSec: targetMs / 1000, progress: window.__VIDEO_PROGRESS__ } }));
           } catch (e) {}
-          await new Promise(function(resolve) {
-            nativeRAF(function() { nativeSetTimeout(resolve, 0); });
-          });
         },
         restore: function() {
           if (mode === "virtual") {
@@ -1014,7 +1151,6 @@ export function buildExportSandboxSrcDoc(opts: {
           installRealtimeAudioHooks();
         } else {
           installVirtualClock();
-          // Silence <audio>/<video> elements during silent virtual export
           document.querySelectorAll("audio, video").forEach(function(el) {
             try { el.muted = true; } catch (e) {}
           });
@@ -1059,7 +1195,11 @@ export function buildExportSandboxSrcDoc(opts: {
 </html>`;
 }
 
-export type CaptureEngineKind = "modern-screenshot" | "html2canvas-pro";
+export type CaptureEngineKind =
+  | "canvas-direct"
+  | "canvas-hybrid"
+  | "modern-screenshot"
+  | "html2canvas-pro";
 
 export type FrameCapturer = {
   engine: CaptureEngineKind;
@@ -1067,14 +1207,188 @@ export type FrameCapturer = {
   dispose: () => void;
 };
 
+type CanvasFastCheckOpts = {
+  js?: string;
+  css?: string;
+  motion?: MotionStyle;
+};
+
+function hasVisibleNonCanvasContent(rootEl: HTMLElement): boolean {
+  const walker = rootEl.ownerDocument.createTreeWalker(rootEl, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  let node: Node | null = walker.nextNode();
+  while (node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (node.textContent && node.textContent.trim().length > 0) {
+        const parent = node.parentElement;
+        if (parent && parent.tagName !== "SCRIPT" && parent.tagName !== "STYLE") {
+          return true;
+        }
+      }
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      const el = node as HTMLElement;
+      const tag = el.tagName;
+      if (tag !== "CANVAS" && tag !== "SCRIPT" && tag !== "STYLE") {
+        if (tag === "IMG" || tag === "SVG" || tag === "VIDEO" || tag === "IFRAME") return true;
+        const win = el.ownerDocument.defaultView;
+        if (win) {
+          const cs = win.getComputedStyle(el);
+          if (cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0) {
+            const hasBg =
+              (cs.backgroundImage && cs.backgroundImage !== "none") ||
+              (cs.backgroundColor &&
+                cs.backgroundColor !== "rgba(0, 0, 0, 0)" &&
+                cs.backgroundColor !== "transparent" &&
+                el !== rootEl);
+            const hasBorder =
+              (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none") ||
+              (parseFloat(cs.borderLeftWidth) > 0 && cs.borderLeftStyle !== "none");
+            if (hasBg || hasBorder) return true;
+          }
+        }
+      }
+    }
+    node = walker.nextNode();
+  }
+  return false;
+}
+
+function canUseStaticOverlayWithLiveCanvas(
+  doc: Document,
+  sourceWidth: number,
+  sourceHeight: number,
+  opts?: CanvasFastCheckOpts
+): { canvasEl: HTMLCanvasElement; pureCanvas: boolean } | null {
+  const rootEl = doc.body || doc.documentElement;
+  if (!rootEl) return null;
+  const canvases = Array.from(rootEl.querySelectorAll("canvas"));
+  if (canvases.length !== 1) return null;
+
+  const canvasEl = canvases[0];
+  const rect = canvasEl.getBoundingClientRect();
+  if (rect.width < sourceWidth * 0.9 || rect.height < sourceHeight * 0.9) return null;
+
+  const pureCanvas = !hasVisibleNonCanvasContent(rootEl);
+  if (pureCanvas) {
+    return { canvasEl, pureCanvas: true };
+  }
+
+  // Hybrid fast path is safe ONLY when overlay has zero added motion, zero running CSS/Web animations,
+  // and user JS doesn't mutate non-canvas DOM nodes or CSS vars.
+  if (opts?.motion && opts.motion !== "none") return null;
+  try {
+    if (doc.getAnimations().length > 0) return null;
+  } catch {
+    return null;
+  }
+
+  const combinedCode = `${opts?.css || ""}\n${opts?.js || ""}`;
+  const mutatesDomOrCss =
+    /@keyframes|transition\s*:|--progress|--time|innerHTML|textContent|innerText|appendChild|insertBefore|removeChild|classList|className|\.style\.|setAttribute|gsap|anime\(/i.test(
+      combinedCode
+    );
+  if (mutatesDomOrCss) return null;
+
+  return { canvasEl, pureCanvas: false };
+}
+
 export async function createLiveIframeCapturer(
   doc: Document,
   sourceWidth: number,
   sourceHeight: number,
-  bgColor: string
+  bgColor: string,
+  fastCheckOpts?: CanvasFastCheckOpts
 ): Promise<FrameCapturer> {
   const rootEl = doc.body || doc.documentElement;
-  let msContext: Context<HTMLElement> | null = null;
+  const fastCheck = canUseStaticOverlayWithLiveCanvas(doc, sourceWidth, sourceHeight, fastCheckOpts);
+
+  // Reusable composite canvas (eliminates per-frame canvas allocations)
+  const fastCanvas = document.createElement("canvas");
+  fastCanvas.width = sourceWidth;
+  fastCanvas.height = sourceHeight;
+  const fastCtx = fastCanvas.getContext("2d");
+
+  // 1) Pure <canvas> scene -> ultra-fast direct pixel blit (< 0.5 ms per frame)
+  if (fastCheck?.pureCanvas && fastCtx) {
+    return {
+      engine: "canvas-direct",
+      capture: async () => {
+        fastCtx.fillStyle = bgColor;
+        fastCtx.fillRect(0, 0, sourceWidth, sourceHeight);
+        fastCtx.drawImage(fastCheck.canvasEl, 0, 0, sourceWidth, sourceHeight);
+        return fastCanvas;
+      },
+      dispose: () => {
+        fastCanvas.width = 0;
+        fastCanvas.height = 0;
+      },
+    };
+  }
+
+  // Lazy-load modern-screenshot only when DOM rasterization is needed
+  const { createContext, destroyContext, domToCanvas } = await import("modern-screenshot");
+  type MSContext = Awaited<ReturnType<typeof createContext<HTMLElement>>>;
+
+  // 2) Live <canvas> + static HTML/CSS overlay -> capture overlay ONCE, then composite in < 1ms/frame!
+  if (fastCheck && !fastCheck.pureCanvas && fastCtx) {
+    try {
+      const canvasEl = fastCheck.canvasEl;
+      const htmlEl = doc.documentElement;
+      const bodyEl = doc.body;
+      const prevVis = canvasEl.style.visibility;
+      const prevHtmlBg = htmlEl?.style.getPropertyValue("background") ?? "";
+      const prevHtmlBgPrio = htmlEl?.style.getPropertyPriority("background") ?? "";
+      const prevBodyBg = bodyEl?.style.getPropertyValue("background") ?? "";
+      const prevBodyBgPrio = bodyEl?.style.getPropertyPriority("background") ?? "";
+
+      canvasEl.style.visibility = "hidden";
+      htmlEl?.style.setProperty("background", "transparent", "important");
+      bodyEl?.style.setProperty("background", "transparent", "important");
+
+      const overlayCanvas = await domToCanvas(rootEl, {
+        width: sourceWidth,
+        height: sourceHeight,
+        scale: 1,
+        backgroundColor: null as unknown as string,
+        timeout: 8000,
+        fetch: { placeholderImage: TRANSPARENT_PIXEL },
+        font: { preferredFormat: "woff2" },
+      });
+
+      canvasEl.style.visibility = prevVis;
+      if (htmlEl) {
+        if (prevHtmlBg) htmlEl.style.setProperty("background", prevHtmlBg, prevHtmlBgPrio);
+        else htmlEl.style.removeProperty("background");
+      }
+      if (bodyEl) {
+        if (prevBodyBg) bodyEl.style.setProperty("background", prevBodyBg, prevBodyBgPrio);
+        else bodyEl.style.removeProperty("background");
+      }
+
+      // Verify pixel data is readable & non-tainted
+      overlayCanvas.getContext("2d")?.getImageData(0, 0, 1, 1);
+
+      return {
+        engine: "canvas-hybrid",
+        capture: async () => {
+          fastCtx.fillStyle = bgColor;
+          fastCtx.fillRect(0, 0, sourceWidth, sourceHeight);
+          fastCtx.drawImage(canvasEl, 0, 0, sourceWidth, sourceHeight);
+          fastCtx.drawImage(overlayCanvas, 0, 0, sourceWidth, sourceHeight);
+          return fastCanvas;
+        },
+        dispose: () => {
+          overlayCanvas.width = 0;
+          overlayCanvas.height = 0;
+          fastCanvas.width = 0;
+          fastCanvas.height = 0;
+        },
+      };
+    } catch {
+      // Fall through cleanly to full DOM capture if hybrid snapshot hits any cross-origin/DOM quirk
+    }
+  }
+
+  let msContext: MSContext | null = null;
   let activeEngine: CaptureEngineKind = "modern-screenshot";
 
   try {
@@ -1099,6 +1413,7 @@ export async function createLiveIframeCapturer(
   let testedFirstFrame = false;
 
   const captureViaHtml2Canvas = async (): Promise<HTMLCanvasElement> => {
+    const { default: html2canvas } = await import("html2canvas-pro");
     return html2canvas(rootEl, {
       width: sourceWidth,
       height: sourceHeight,
@@ -1154,8 +1469,67 @@ export async function createLiveIframeCapturer(
         }
         msContext = null;
       }
+      fastCanvas.width = 0;
+      fastCanvas.height = 0;
     },
   };
+}
+
+/**
+ * Creates a paged memory target for mp4-muxer's StreamTarget so 5-minute exports
+ * never reallocate or double-copy a single giant ArrayBuffer in RAM.
+ */
+export async function createPagedMp4Stream() {
+  const { Muxer, StreamTarget } = await import("mp4-muxer");
+  const PAGE_SIZE = 4 * 1024 * 1024; // 4 MiB pages
+  const pages: Uint8Array[] = [];
+  let maxLength = 0;
+
+  const writeChunk = (data: Uint8Array, position: number) => {
+    let remaining = data.byteLength;
+    let srcOffset = 0;
+    let cursor = position;
+
+    while (remaining > 0) {
+      const pageIndex = Math.floor(cursor / PAGE_SIZE);
+      const pageOffset = cursor % PAGE_SIZE;
+      while (pages.length <= pageIndex) {
+        pages.push(new Uint8Array(PAGE_SIZE));
+      }
+      const page = pages[pageIndex];
+      const writable = Math.min(remaining, PAGE_SIZE - pageOffset);
+      page.set(data.subarray(srcOffset, srcOffset + writable), pageOffset);
+      cursor += writable;
+      srcOffset += writable;
+      remaining -= writable;
+    }
+
+    if (position + data.byteLength > maxLength) {
+      maxLength = position + data.byteLength;
+    }
+  };
+
+  const target = new StreamTarget({
+    onData: writeChunk,
+    chunked: false,
+  });
+
+  const toBlob = (): Blob => {
+    if (maxLength === 0) return new Blob([], { type: "video/mp4" });
+    const parts: BlobPart[] = [];
+    let left = maxLength;
+    for (let i = 0; i < pages.length && left > 0; i++) {
+      const take = Math.min(PAGE_SIZE, left);
+      const slice = take === PAGE_SIZE ? pages[i] : pages[i].subarray(0, take);
+      parts.push(slice as unknown as BlobPart);
+      left -= take;
+    }
+    const blob = new Blob(parts, { type: "video/mp4" });
+    pages.length = 0;
+    return blob;
+  };
+
+  return { Muxer, target, toBlob };
 }
 
 export async function pickWebCodecsConfig(
@@ -1178,8 +1552,9 @@ export async function pickWebCodecsConfig(
       ? ["avc1.4d401f", "avc1.64001f", "avc1.42001f", "avc1.42E01E"]
       : ["avc1.64002a", "avc1.4d402a", "avc1.42002a", "avc1.640032", "avc1.42E01E"];
 
-  for (const codecStr of avcCandidates) {
-    for (const hw of ["no-preference", "prefer-hardware"] as const) {
+  // Prefer hardware acceleration first for significantly faster encoding on 1-5 minute renders
+  for (const hw of ["prefer-hardware", "no-preference"] as const) {
+    for (const codecStr of avcCandidates) {
       const cfg: VideoEncoderConfig = {
         codec: codecStr,
         width,

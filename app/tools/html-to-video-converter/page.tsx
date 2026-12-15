@@ -3,6 +3,7 @@ import Link from "next/link";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import HtmlToVideoClient from "./HtmlToVideoClient";
 import ConversionFunnel from "@/components/ConversionFunnel";
+import RelatedToolsAndGuides from "../RelatedToolsAndGuides";
 import { SPEAKABLE_SPEC, faqPageNode, toJsonLdScript } from "@/lib/seo-schema";
 
 const studioSans = Plus_Jakarta_Sans({
@@ -20,9 +21,9 @@ const studioMono = JetBrains_Mono({
 const URL = "https://www.devntomsolutions.com/tools/html-to-video-converter";
 
 export const metadata: Metadata = {
-  title: "HTML to MP4 Video Converter – Free, Private, Local Browser Studio",
+  title: "HTML to MP4 Video Converter (Free)",
   description:
-    "Turn any .html file, CSS animation, Canvas graphic, or inline JavaScript into a sharp H.264 MP4 video right in your browser. Saves drafts and finished clips on your own device with presets for Reels (9:16), Landscape (16:9), Square (1:1), and Custom Crop.",
+    "Convert .html files with CSS, JavaScript, Canvas & SFX audio into crisp H.264 MP4 videos for Reels (9:16), Landscape & Square right in your browser.",
   keywords: [
     "HTML to MP4 converter",
     "convert HTML file to MP4 online",
@@ -33,52 +34,59 @@ export const metadata: Metadata = {
     "local device video converter",
   ],
   alternates: { canonical: URL },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
   openGraph: {
     title: "HTML to MP4 Video Converter | Devntom Solutions",
     description:
-      "Convert .html files with CSS, JavaScript, and Canvas into downloadable H.264 MP4 clips for Reels, YouTube, and LinkedIn—processed and saved strictly on your own device.",
+      "Convert .html files with CSS, JavaScript, Canvas, and audio into downloadable H.264 MP4 clips for Reels, YouTube, and LinkedIn strictly on your device.",
     url: URL,
     siteName: "Devntom Solutions",
+    locale: "en_US",
     type: "website",
     images: [{ url: "/og-tools.png", width: 1200, height: 630, alt: "Devntom Solutions HTML to MP4 Video Studio" }],
   },
   twitter: {
     card: "summary_large_image",
+    site: "@DevntomS18433",
     title: "HTML to MP4 Video Studio | Devntom Solutions",
     description:
-      "Convert HTML, CSS, and JavaScript animations into sharp MP4 videos locally on your device. Includes Reels, Landscape, Square, and interactive crop.",
+      "Convert HTML, CSS, and JavaScript animations into sharp MP4 videos locally on your device. Includes Reels, Landscape, Square, and custom crop.",
     images: ["/og-tools.png"],
   },
 };
 
 const faqs = [
   {
-    q: "Are my HTML files or exported videos uploaded to any server?",
-    a: "No. Everything runs inside your own browser tab. Your code, auto-saved drafts, and exported MP4 files stay on your phone or computer using local device storage (localStorage for settings/drafts and IndexedDB for finished video clips), so nothing ever leaves your device.",
+    q: "Are my HTML files or exported videos uploaded or saved into website storage?",
+    a: "No. Everything runs locally inside your active browser tab's memory and downloads directly to your device. We do not upload your files to any server and we do not fill up website storage (IndexedDB or localStorage) with video blobs or large drafts.",
   },
   {
-    q: "How does local device storage work when I refresh or come back later?",
-    a: "As you edit code, upload an .html file, adjust crop coordinates, or tweak duration and frame rate, your workspace auto-saves locally on your device. Whenever you export a video, it is also saved into the 'Saved on this device' library below the player so you can preview, re-download, restore its exact project snapshot, or delete it anytime.",
+    q: "How long can my exported HTML video be?",
+    a: "You can export clips up to 5 minutes (300 seconds) long, from quick 5-second social loops up to full 5-minute explainers or product walkthroughs.",
   },
   {
-    q: "Does this converter support JavaScript, HTML5 Canvas, and CSS libraries inside an .html file?",
-    a: "Yes. Unlike basic screenshot tools that freeze static markup, the studio executes your uploaded HTML inside a live sandboxed iframe. Inline <script> code, requestAnimationFrame loops, counters, 2D Canvas / WebGL drawings, CSS @keyframes, Google Fonts, and CDN stylesheets like Tailwind all run along a frame-accurate clock.",
+    q: "Does conversion keep running if I switch to another browser tab?",
+    a: "Yes. As long as this browser tab remains open, our background Web Worker timer keeps stepping and encoding frames cleanly even if you switch tabs to do other work.",
   },
   {
-    q: "Why should I convert HTML directly instead of screen-recording my browser?",
-    a: "Screen recorders drop frames whenever your laptop gets busy, capture messy browser chrome or cursor movements, and blur small typography. Stepping your HTML timeline frame-by-frame produces crisp 1080p or 9:16 video at exact 24, 30, or 60 FPS—even if each complex frame takes a moment to draw.",
+    q: "Does this converter support JavaScript, HTML5 Canvas, and CSS animations inside an .html file?",
+    a: "Yes. Unlike static screenshot tools, the studio executes your uploaded HTML inside a live sandboxed iframe. Inline <script> code, requestAnimationFrame loops, counters, 2D Canvas / WebGL drawings, CSS @keyframes, Google Fonts, and CDN stylesheets all render along a frame-accurate clock.",
+  },
+  {
+    q: "Why is Canvas conversion so fast?",
+    a: "For Canvas and hybrid HTML scenes, our fast capture engine reads pixels directly from your <canvas> layer instead of serializing the entire DOM on every single frame, making exports dramatically faster—especially in 720p Fast mode.",
   },
   {
     q: "Can I take a widescreen desktop HTML page and crop it cleanly into a vertical Reel?",
-    a: "Yes. Set the HTML Layout Viewport to Desktop 1920×1080 (or Tablet / Mobile), pick Reels (9:16), Square (1:1), or Custom Crop, and drag the interactive crop frame right over the card, chart, or hero section you want to spotlight.",
+    a: "Yes. Open the Crop tab, set the HTML Layout Viewport to Desktop 1920×1080, pick Reels (9:16), Square (1:1), or Custom Crop, and drag the interactive crop handles right over the section you want to spotlight.",
   },
   {
     q: "What if an external image inside my HTML does not appear in the exported MP4?",
     a: "Browsers protect cross-origin pixel data during canvas capture. If an external image URL lacks permissive CORS headers, it may preview on screen yet get blocked from pixel export. Using inline SVGs, data URIs, or CORS-enabled image hosts ensures every graphic renders cleanly into the final MP4.",
-  },
-  {
-    q: "How do I delete my saved drafts and exported clips from my device?",
-    a: "Scroll to the 'Saved on this device' library directly under the converter preview. You can delete any individual render with one click or choose 'Clear device data' to wipe saved exports and reset your local draft cleanly.",
   },
 ];
 
@@ -88,11 +96,12 @@ const jsonLd = [
     "@type": "WebPage",
     "@id": `${URL}#webpage`,
     url: URL,
-    name: "HTML to MP4 Video Converter – Free, Private, Local Browser Studio",
+    name: "HTML to MP4 Video Converter | Devntom Solutions",
     description:
-      "Convert HTML, CSS, JavaScript, and Canvas files into downloadable H.264 MP4 videos right in your browser with local device storage and Reels, Landscape, Square, and Custom Crop presets.",
+      "Convert HTML, CSS, JavaScript, Canvas, and Web Audio into downloadable H.264 MP4 videos right in your browser with local device storage.",
     speakable: SPEAKABLE_SPEC,
     isPartOf: { "@id": "https://www.devntomsolutions.com/#website" },
+    inLanguage: "en",
   },
   {
     "@context": "https://schema.org",
@@ -101,8 +110,27 @@ const jsonLd = [
     url: URL,
     applicationCategory: "MultimediaApplication",
     operatingSystem: "Any",
+    browserRequirements: "Requires JavaScript and WebCodecs or MediaRecorder",
+    isAccessibleForFree: true,
+    inLanguage: "en",
+    featureList: [
+      "Converts .html files with inline CSS, JavaScript, and HTML5 Canvas into H.264 MP4 up to 5 minutes",
+      "Reels (9:16), Landscape (16:9), Square (1:1), 720p Fast mode, and Custom Crop presets",
+      "Audio On / Off capture for Web Audio and HTML SFX plus background tab conversion",
+      "Lightweight zero-storage pipeline that downloads finished videos directly to your device",
+    ],
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     publisher: { "@id": "https://www.devntomsolutions.com/#organization" },
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    name: "How to convert an HTML file to MP4 in your browser",
+    step: [
+      { "@type": "HowToStep", position: 1, name: "Upload or paste your code", text: "Drop an .html file into the upload card or open the Code tab to paste HTML, CSS, and JavaScript." },
+      { "@type": "HowToStep", position: 2, name: "Pick a size, duration & audio setting", text: "Select Reels (9:16), Landscape (16:9), Square (1:1), or Custom Crop, choose up to 5 minutes, and toggle Audio On/Off." },
+      { "@type": "HowToStep", position: 3, name: "Export MP4 directly to your device", text: "Click Create MP4 Video to render in memory and download the MP4 straight to your phone or computer." },
+    ],
   },
   faqPageNode(faqs.map((f) => [f.q, f.a] as const), `${URL}#faq`),
   {
@@ -153,6 +181,12 @@ export default function Page() {
 
       {/* Humanized Editorial Guide */}
       <section className="mx-auto max-w-5xl px-5 py-14 sm:py-16">
+        <div data-aeo-summary="true" className="mb-10 rounded-xl border border-sky-200 bg-sky-50/60 p-5 sm:p-6">
+          <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-sky-700">Quick overview</p>
+          <p className="mt-2 text-sm leading-relaxed text-slate-700 sm:text-base">
+            The Devntom HTML to MP4 Video Studio converts uploaded <code className="text-slate-900">.html</code> files, CSS animations, JavaScript timelines, Canvas drawings, and Web Audio SFX into downloadable H.264 MP4 videos up to 5 minutes long. It defaults to vertical Reels (9:16), keeps working cleanly even in a background tab, and uses zero website storage.
+          </p>
+        </div>
         <div className="max-w-3xl">
           <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-sky-600">
             Why direct browser rendering matters
@@ -235,27 +269,27 @@ export default function Page() {
 
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-6 sm:p-7">
             <h2 className="text-lg font-bold text-slate-900">
-              Private local storage on your own device
+              Lightweight &amp; zero impact on website storage
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Client mockups, unreleased product launches, and internal dashboards often contain sensitive copy. Nothing you upload here is transmitted to an external rendering server.
+              Client mockups, unreleased product launches, and 5-minute product demos should stay fast without bloating your browser or uploading files to external servers.
             </p>
             <ul className="mt-4 space-y-2.5 text-sm text-slate-700">
               <li className="flex gap-2.5">
                 <span className="font-mono text-emerald-600" aria-hidden="true">—</span>
-                <span><strong>Automatic draft recovery:</strong> Your code, format choice, crop coordinates, and export settings auto-save to browser <code className="text-slate-900">localStorage</code> so refreshing never wipes your work.</span>
+                <span><strong>Zero website storage footprint:</strong> Nothing is persisted into <code className="text-slate-900">IndexedDB</code> or <code className="text-slate-900">localStorage</code>; finished MP4 streams stay in temporary RAM only until you download or clear them.</span>
               </li>
               <li className="flex gap-2.5">
                 <span className="font-mono text-emerald-600" aria-hidden="true">—</span>
-                <span><strong>On-device video history:</strong> Finished MP4 clips and thumbnails are stored inside your browser&apos;s <code className="text-slate-900">IndexedDB</code> under &ldquo;Saved on this device&rdquo; for quick re-downloads.</span>
+                <span><strong>Turbo Canvas &amp; streaming muxer:</strong> Direct canvas blitting and paged MP4 chunk streaming handle exports up to 5 minutes (300 seconds) without freezing your page.</span>
               </li>
               <li className="flex gap-2.5">
                 <span className="font-mono text-emerald-600" aria-hidden="true">—</span>
-                <span><strong>One-click snapshot restore:</strong> Click <em>Edit</em> on any past render to reload the exact HTML, CSS, JavaScript, and crop settings used to create it.</span>
+                <span><strong>Background tab resilient:</strong> Powered by an unthrottled Web Worker timer, rendering keeps progressing smoothly even while you switch to other tabs.</span>
               </li>
               <li className="flex gap-2.5">
                 <span className="font-mono text-emerald-600" aria-hidden="true">—</span>
-                <span><strong>Full control:</strong> Delete single exports or wipe local browser data anytime from the library bar.</span>
+                <span><strong>Mobile app ergonomics:</strong> Dedicated upload space, large touch controls, 720p Fast mode, and one-tap MP4 downloads right on your phone or laptop.</span>
               </li>
             </ul>
           </div>
@@ -333,6 +367,17 @@ export default function Page() {
           </div>
         </div>
       </section>
+
+      <RelatedToolsAndGuides
+        tools={[
+          { href: "/tools/seo-meta-serp-preview", title: "SEO Meta & SERP Preview", description: "Check search snippet pixel widths before launching the landing page you recorded." },
+          { href: "/tools/whatsapp-link-qr-generator", title: "WhatsApp Link & QR Generator", description: "Pair social product reels with pre-filled WhatsApp enquiry links and QR codes." },
+        ]}
+        guides={[
+          { href: "/blog/html-css-animations-to-mp4-video-without-screen-recording", title: "HTML & CSS animations to MP4 without screen recording", description: "Why frame-by-frame browser capture beats real-time screen recorders for UI demos." },
+          { href: "/blog/landing-page-conversion-checklist", title: "Landing page conversion checklist", description: "Ten checks to make sure your product page converts clicks from social reels." },
+        ]}
+      />
 
       <ConversionFunnel
         eyebrow="Automated media & web systems"

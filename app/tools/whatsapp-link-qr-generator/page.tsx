@@ -2,14 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import WhatsappQrClient from "./WhatsappQrClient";
 import ConversionFunnel from "@/components/ConversionFunnel";
+import RelatedToolsAndGuides from "../RelatedToolsAndGuides";
 import { SPEAKABLE_SPEC, faqPageNode, toJsonLdScript } from "@/lib/seo-schema";
 
 const URL = "https://www.devntomsolutions.com/tools/whatsapp-link-qr-generator";
 
 export const metadata: Metadata = {
-  title: "WhatsApp Link & QR Code Generator – Free wa.me Builder",
+  title: "WhatsApp Link & QR Code Builder",
   description:
-    "Create clean click-to-chat WhatsApp wa.me links with pre-filled messages and downloadable PNG or SVG QR codes for websites, flyers, menus, and packaging.",
+    "Create clean wa.me click-to-chat WhatsApp links with pre-filled messages and download print-ready PNG or SVG QR codes locally in your browser.",
   keywords: [
     "WhatsApp link generator",
     "wa.me link builder",
@@ -18,17 +19,24 @@ export const metadata: Metadata = {
     "click to chat WhatsApp link Pakistan Saudi UK",
   ],
   alternates: { canonical: URL },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
   openGraph: {
     title: "WhatsApp Link & QR Code Generator | Devntom Solutions",
     description:
       "Generate click-to-chat wa.me URLs with pre-filled customer messages and print-ready PNG/SVG QR codes in seconds.",
     url: URL,
     siteName: "Devntom Solutions",
+    locale: "en_US",
     type: "website",
     images: [{ url: "/og-tools.png", width: 1200, height: 630, alt: "WhatsApp Link and QR Code Generator" }],
   },
   twitter: {
     card: "summary_large_image",
+    site: "@DevntomS18433",
     title: "WhatsApp Link & QR Code Generator | Devntom Solutions",
     description: "Free wa.me click-to-chat link and QR code generator.",
     images: ["/og-tools.png"],
@@ -56,10 +64,11 @@ const jsonLd = [
     "@type": "WebPage",
     "@id": `${URL}#webpage`,
     url: URL,
-    name: "WhatsApp Link & QR Code Generator – Free wa.me Builder",
+    name: "WhatsApp Link & QR Code Builder | Devntom Solutions",
     description: "Create click-to-chat WhatsApp URLs and PNG/SVG QR codes directly in your browser.",
     speakable: SPEAKABLE_SPEC,
     isPartOf: { "@id": "https://www.devntomsolutions.com/#website" },
+    inLanguage: "en",
   },
   {
     "@context": "https://schema.org",
@@ -68,6 +77,14 @@ const jsonLd = [
     url: URL,
     applicationCategory: "BusinessApplication",
     operatingSystem: "Any",
+    browserRequirements: "Requires JavaScript",
+    isAccessibleForFree: true,
+    inLanguage: "en",
+    featureList: [
+      "Builds clean wa.me click-to-chat links with E.164 formatting",
+      "Supports pre-filled enquiry messages and HTML button snippets",
+      "Exports print-ready vector SVG and PNG QR codes locally",
+    ],
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     publisher: { "@id": "https://www.devntomsolutions.com/#organization" },
   },
@@ -110,6 +127,13 @@ export default function Page() {
       </section>
 
       <section className="mx-auto max-w-4xl px-5 py-16">
+        <div data-aeo-summary="true" className="mb-10 rounded-2xl border border-blue-200 bg-slate-50 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">Quick overview</p>
+          <p className="mt-2 text-base leading-relaxed text-slate-700">
+            The WhatsApp Link &amp; QR Code Generator formats international phone numbers (Pakistan +92, Saudi Arabia +966, UK +44, and global E.164 codes) into clean <code className="rounded bg-slate-200 px-1.5 py-0.5 text-sm">https://wa.me/</code> URLs with pre-filled messages, HTML snippets, and downloadable PNG or scalable SVG QR codes—entirely inside your browser.
+          </p>
+        </div>
+
         <h2 className="text-3xl font-black tracking-tight">How to boost replies with pre-filled messages</h2>
         <div className="mt-6 grid gap-5 sm:grid-cols-3">
           {[
@@ -122,6 +146,13 @@ export default function Page() {
               <p className="mt-2 text-sm leading-relaxed text-slate-600">{d}</p>
             </div>
           ))}
+        </div>
+
+        <div className="mt-12 rounded-2xl border border-slate-200 bg-slate-50 p-6 sm:p-7">
+          <h2 className="text-xl font-black tracking-tight text-slate-900">Where teams place WhatsApp QR codes</h2>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            Restaurants, clinics, packaging labels, and B2B showrooms print vector SVG QR codes on receipts, counter standees, and delivery boxes so customers scan once to reorder, book follow-ups, or ask support questions without typing a phone number manually.
+          </p>
         </div>
       </section>
 
@@ -138,6 +169,17 @@ export default function Page() {
           </div>
         </div>
       </section>
+
+      <RelatedToolsAndGuides
+        tools={[
+          { href: "/tools/html-to-video-converter", title: "HTML to MP4 Video Studio", description: "Turn interactive product promos into 9:16 Reels that drive WhatsApp enquiries." },
+          { href: "/tools/roi-break-even-calculator", title: "ROI & Break-Even Calculator", description: "Forecast payback when automating WhatsApp lead qualification into your CRM." },
+        ]}
+        guides={[
+          { href: "/blog/whatsapp-automation-for-sales-and-support-teams", title: "WhatsApp automation without sounding robotic", description: "How teams across Pakistan, Saudi Arabia, and the UK reply faster with clean routing." },
+          { href: "/blog/why-your-website-gets-traffic-but-no-enquiries", title: "Lots of visitors, almost no leads", description: "Five conversion leaks—including buried WhatsApp links—that lower enquiry rates." },
+        ]}
+      />
 
       <ConversionFunnel
         eyebrow="WhatsApp & CRM automation"

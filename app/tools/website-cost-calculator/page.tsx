@@ -6,9 +6,9 @@ const PATH = "/tools/website-cost-calculator";
 const URL = `${SITE}${PATH}`;
 
 export const metadata: Metadata = {
-  title: "Website Cost Calculator: Pakistan, Saudi Arabia and UK (PKR, SAR, GBP)",
+  title: "Website Cost Calculator (PKR, SAR, GBP)",
   description:
-    "Free website cost calculator. Choose your site type, pages and features to get an indicative price range in PKR, SAR or GBP for Pakistan, Saudi Arabia and the UK.",
+    "Choose your website type, page count, and features for an instant budget range in PKR, SAR, or GBP across Pakistan, Saudi Arabia, and the UK.",
   keywords: [
     "website cost calculator",
     "website cost in Pakistan",
@@ -20,8 +20,14 @@ export const metadata: Metadata = {
     "web design cost calculator",
   ],
   alternates: { canonical: PATH },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
   openGraph: {
     type: "website",
+    locale: "en_US",
     url: URL,
     siteName: BRAND,
     title: `Website Cost Calculator for Pakistan, Saudi Arabia and the UK | ${BRAND}`,
@@ -30,6 +36,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
+    site: "@DevntomS18433",
     title: `Website Cost Calculator | ${BRAND}`,
     description: "Indicative website prices in PKR, SAR and GBP.",
     images: ["/og-tools.png"],
@@ -74,6 +81,12 @@ const ld = {
       applicationCategory: "BusinessApplication",
       operatingSystem: "Any",
       browserRequirements: "Requires JavaScript",
+      isAccessibleForFree: true,
+      featureList: [
+        "Interactive scope pricing for Landing Pages, Business Sites, E-commerce, and Web Apps",
+        "Instant currency presets in PKR, SAR, and GBP",
+        "Printable PDF estimate summary and direct brief export",
+      ],
       description:
         "Estimate website development costs in Pakistan, Saudi Arabia and the United Kingdom, in PKR, SAR or GBP.",
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
@@ -84,11 +97,12 @@ const ld = {
       "@type": "WebPage",
       "@id": `${URL}#webpage`,
       url: URL,
-      name: `Website Cost Calculator | ${BRAND}`,
+      name: `Website Cost Calculator (PKR, SAR, GBP) | ${BRAND}`,
       description:
         "Free interactive website cost calculator returning PKR, SAR and GBP budget ranges for Pakistan, Saudi Arabia and the UK.",
       speakable: SPEAKABLE_SPEC,
       isPartOf: { "@id": `${SITE}/#website` },
+      inLanguage: "en",
     },
     breadcrumbList([
       ["Home", SITE],

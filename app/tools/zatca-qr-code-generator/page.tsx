@@ -2,14 +2,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import ZatcaQrClient from './ZatcaQrClient';
 import ConversionFunnel from '@/components/ConversionFunnel';
+import RelatedToolsAndGuides from '../RelatedToolsAndGuides';
 import { SPEAKABLE_SPEC, toJsonLdScript } from '@/lib/seo-schema';
 
 const URL = 'https://www.devntomsolutions.com/tools/zatca-qr-code-generator';
 
 export const metadata: Metadata = {
-  title: 'ZATCA QR Code Generator – Free Saudi E-Invoice TLV Base64 QR',
+  title: 'ZATCA QR Code Generator (TLV)',
   description:
-    'Free ZATCA QR code generator for Saudi e-invoices. Create a Phase 1 TLV Base64 QR code with seller name, VAT number, timestamp, total and VAT amount, or decode an existing ZATCA QR. Runs in your browser.',
+    'Generate Phase 1 Saudi e-invoice TLV Base64 QR codes or decode existing ZATCA QR strings locally in your browser. Supports Arabic UTF-8 seller names.',
   keywords: [
     'ZATCA QR code generator',
     'Saudi e-invoice QR code',
@@ -20,17 +21,24 @@ export const metadata: Metadata = {
     'KSA e-invoicing QR',
   ],
   alternates: { canonical: URL },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1, 'max-video-preview': -1 },
+  },
   openGraph: {
     title: 'ZATCA QR Code Generator – Saudi E-Invoice TLV Base64 QR | Devntom Solutions',
     description:
       'Generate and decode ZATCA-compliant QR codes for Saudi e-invoices. Free, instant and processed entirely in your browser.',
     url: URL,
     siteName: 'Devntom Solutions',
+    locale: 'en_US',
     type: 'website',
     images: [{ url: '/og-tools.png', width: 1200, height: 630, alt: 'ZATCA QR code generator by Devntom Solutions' }],
   },
   twitter: {
     card: 'summary_large_image',
+    site: '@DevntomS18433',
     title: 'ZATCA QR Code Generator – Free Saudi E-Invoice QR | Devntom Solutions',
     description: 'Generate and decode ZATCA TLV Base64 QR codes in your browser.',
     images: ['/og-tools.png'],
@@ -90,11 +98,12 @@ const jsonLd = [
     '@type': 'WebPage',
     '@id': `${URL}#webpage`,
     url: URL,
-    name: 'ZATCA QR Code Generator – Free Saudi E-Invoice TLV Base64 QR',
+    name: 'ZATCA QR Code Generator (TLV) | Devntom Solutions',
     description:
       'Generate Phase 1 TLV Base64 QR codes or decode ZATCA QR strings for Saudi e-invoices locally in your browser.',
     speakable: SPEAKABLE_SPEC,
     isPartOf: { '@id': 'https://www.devntomsolutions.com/#website' },
+    inLanguage: 'en',
   },
   {
     '@context': 'https://schema.org',
@@ -104,10 +113,23 @@ const jsonLd = [
     applicationCategory: 'BusinessApplication',
     operatingSystem: 'Any',
     browserRequirements: 'Requires JavaScript',
+    isAccessibleForFree: true,
+    inLanguage: 'en',
+    featureList: [
+      'Encodes Tags 1–5 (seller name, VAT number, timestamp, total, VAT) into UTF-8 TLV Base64',
+      'Decodes both Phase 1 and Phase 2 ZATCA Base64 payloads for verification',
+      'Downloads printable PNG and vector SVG QR codes locally',
+    ],
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     description:
       'Free online tool to generate and decode ZATCA e-invoice QR codes (TLV Base64) for Saudi Arabia.',
     publisher: { '@id': 'https://www.devntomsolutions.com/#organization' },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'HowTo',
+    name: 'How to generate a ZATCA Phase 1 e-invoice QR code',
+    step: steps.map((s, idx) => ({ '@type': 'HowToStep', position: idx + 1, name: `Step ${idx + 1}`, text: s })),
   },
   {
     '@context': 'https://schema.org',
@@ -159,6 +181,12 @@ export default function Page() {
 
       {/* WHAT IS */}
       <section className="mx-auto max-w-4xl px-5 py-16">
+        <div data-aeo-summary="true" className="mb-10 rounded-2xl border border-blue-200 bg-slate-50 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">Quick overview</p>
+          <p className="mt-2 text-base leading-relaxed text-slate-700">
+            The ZATCA QR Code Generator builds Saudi Fatoora Phase 1 e-invoice QR codes using UTF-8 Tag-Length-Value (TLV) bytes encoded as Base64 across all five required fields—and decodes existing Phase 1 or Phase 2 ZATCA payloads directly in your browser without sending invoice data to any server.
+          </p>
+        </div>
         <h2 className="text-3xl font-black tracking-tight">What is a ZATCA QR code?</h2>
         <p className="mt-4 text-slate-600 leading-relaxed">
           Saudi Arabia&apos;s Zakat, Tax and Customs Authority (ZATCA) requires electronic invoices to carry a QR
@@ -277,6 +305,17 @@ export default function Page() {
           </div>
         </div>
       </section>
+
+      <RelatedToolsAndGuides
+        tools={[
+          { href: '/tools/vat-calculator/saudi-arabia', title: 'Saudi Arabia 15% VAT Calculator', description: 'Compute exact net, 15% VAT, and gross SAR amounts before generating invoice QR codes.' },
+          { href: '/tools/invoice-margin-calculator', title: 'Margin & Invoice Calculator', description: 'Check profit margins after discounts with a 15% Saudi VAT preset.' },
+        ]}
+        guides={[
+          { href: '/blog/zatca-e-invoicing-qr-codes-explained', title: 'ZATCA e-invoicing QR codes explained', description: 'Fields, UTF-8 byte lengths, TypeScript TLV code, and common validation mistakes.' },
+          { href: '/blog/multi-currency-and-vat-checkout-engineering', title: 'Multi-currency & VAT checkout engineering', description: 'Building compliant regional stores and ERP billing across KSA, UAE, Pakistan, and the UK.' },
+        ]}
+      />
 
       <ConversionFunnel
         eyebrow="ZATCA e-invoicing"

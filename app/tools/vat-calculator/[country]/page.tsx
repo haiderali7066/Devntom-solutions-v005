@@ -6,6 +6,7 @@ import { VAT_COUNTRIES, getCountry } from '../vat-countries';
 import VatCalculatorClient from '../VatCalculatorClient';
 import ConversionFunnel from '@/components/ConversionFunnel';
 import { SPEAKABLE_SPEC, toJsonLdScript } from '@/lib/seo-schema';
+import RelatedToolsAndGuides from '../../RelatedToolsAndGuides';
 
 const BASE = 'https://www.devntomsolutions.com';
 
@@ -21,9 +22,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const c = getCountry(country);
   if (!c) return {};
   const url = `${BASE}/tools/vat-calculator/${c.slug}`;
-  const title = `${c.name} ${c.taxName} Calculator (${c.rate}%) – Add or Remove ${c.taxName}`;
+  const title = `${c.name} ${c.taxName} Calculator (${c.rate}%)`;
   const fullTitle = `${title} | Devntom Solutions`;
-  const description = `Free ${c.name} ${c.taxName} calculator. Add ${c.rate}% ${c.taxName} to a price or remove it from a ${c.taxName}-inclusive total in ${c.currency}. Instant results with the net, tax and gross amounts.`;
+  const description = `Free ${c.name} ${c.taxName} calculator (${c.rate}%). Add ${c.taxName} to net prices or extract it from inclusive totals in ${c.currency} instantly.`;
   return {
     title,
     description,
@@ -36,8 +37,27 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       `${c.authority} ${c.taxName}`,
     ],
     alternates: { canonical: url },
-    openGraph: { title: fullTitle, description, url, siteName: 'Devntom Solutions', type: 'website', images: [{ url: '/og-tools.png', width: 1200, height: 630, alt: `${c.name} ${c.taxName} calculator` }] },
-    twitter: { card: 'summary_large_image', title: fullTitle, description, images: ['/og-tools.png'] },
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1 },
+    },
+    openGraph: {
+      title: fullTitle,
+      description,
+      url,
+      siteName: 'Devntom Solutions',
+      locale: 'en_US',
+      type: 'website',
+      images: [{ url: '/og-tools.png', width: 1200, height: 630, alt: `${c.name} ${c.taxName} calculator` }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      site: '@DevntomS18433',
+      title: fullTitle,
+      description,
+      images: ['/og-tools.png'],
+    },
   };
 }
 
@@ -104,6 +124,7 @@ async function VatCountryContent({ params }: Props) {
       url,
       name: `${c.name} ${T} Calculator (${c.rate}%)`,
       description: `Add or remove ${c.rate}% ${T} in ${c.name} (${c.currency})`,
+      inLanguage: 'en',
       speakable: SPEAKABLE_SPEC,
       isPartOf: { '@id': `${BASE}/#website` },
     },
@@ -114,6 +135,14 @@ async function VatCountryContent({ params }: Props) {
       url,
       applicationCategory: 'FinanceApplication',
       operatingSystem: 'Any',
+      browserRequirements: 'Requires JavaScript',
+      isAccessibleForFree: true,
+      inLanguage: 'en',
+      featureList: [
+        `Add ${c.rate}% ${T} to net ${c.currency} amounts`,
+        `Extract ${c.rate}% ${T} from gross ${c.currency} totals`,
+        `Custom rate override alongside ${c.name} standard rate`,
+      ],
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       publisher: { '@id': `${BASE}/#organization` },
     },
@@ -248,6 +277,45 @@ async function VatCountryContent({ params }: Props) {
           </div>
         </div>
       </section>
+
+      <RelatedToolsAndGuides
+        tools={[
+          {
+            href: '/tools/vat-calculator',
+            title: 'Global VAT & GST Calculator',
+            description: `Switch presets between ${c.name} and other Gulf, UK, EU, and South Asian tax rates.`,
+          },
+          {
+            href: '/tools/invoice-margin-calculator',
+            title: 'Invoice & Profit Margin Calculator',
+            description: `Turn ${c.currency} net prices into full line-item quotes with profit margin checks.`,
+          },
+          ...(c.slug === 'saudi-arabia'
+            ? [
+                {
+                  href: '/tools/zatca-qr-code-generator',
+                  title: 'ZATCA TLV QR Code Generator',
+                  description: 'Generate Saudi Phase 1 Fatoora simplified invoice QR codes locally in your browser.',
+                },
+              ]
+            : []),
+        ]}
+        guides={[
+          {
+            href: '/blog/multi-currency-and-vat-checkout-engineering',
+            title: 'Multi-Currency and VAT Checkout Engineering',
+            description: 'Store tax-exclusive integers, lock rounding per line item, and support cross-border invoices cleanly.',
+          },
+          {
+            href: c.slug === 'saudi-arabia' ? '/blog/zatca-e-invoicing-qr-codes-explained' : '/blog/gross-margin-vs-markup-pricing-mistakes',
+            title: c.slug === 'saudi-arabia' ? 'ZATCA E-Invoicing QR Codes Explained' : 'Gross Margin vs Markup Pricing Mistakes',
+            description:
+              c.slug === 'saudi-arabia'
+                ? 'How TLV fields encode Saudi seller VAT numbers, timestamps, totals, and 15% VAT amounts.'
+                : 'Avoid silent margin erosion when applying discounts and taxes on client quotes.',
+          },
+        ]}
+      />
 
       <ConversionFunnel
         eyebrow="Custom billing & tax"

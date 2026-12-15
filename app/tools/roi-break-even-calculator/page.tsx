@@ -2,14 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import RoiCalculatorClient from "./RoiCalculatorClient";
 import ConversionFunnel from "@/components/ConversionFunnel";
+import RelatedToolsAndGuides from "../RelatedToolsAndGuides";
 import { SPEAKABLE_SPEC, faqPageNode, toJsonLdScript } from "@/lib/seo-schema";
 
 const URL = "https://www.devntomsolutions.com/tools/roi-break-even-calculator";
 
 export const metadata: Metadata = {
-  title: "Website & Software Automation ROI Calculator",
+  title: "Website & AI Automation ROI Calculator",
   description:
-    "Calculate payback period, monthly net profit, and 12-month ROI for a website redesign or custom AI automation system in USD, PKR, SAR, or GBP.",
+    "Calculate break-even payback month, monthly profit uplift, and 12-month ROI for a website redesign or AI workflow in USD, PKR, SAR, or GBP.",
   keywords: [
     "website ROI calculator",
     "software automation ROI calculator",
@@ -18,17 +19,24 @@ export const metadata: Metadata = {
     "AI workflow savings calculator",
   ],
   alternates: { canonical: URL },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
   openGraph: {
     title: "Website & Software Automation ROI Calculator | Devntom Solutions",
     description:
       "Model break-even months and 12-month ROI for CRO website redesigns or custom AI & CRM automation in USD, PKR, SAR, and GBP.",
     url: URL,
     siteName: "Devntom Solutions",
+    locale: "en_US",
     type: "website",
     images: [{ url: "/og-tools.png", width: 1200, height: 630, alt: "Website and Software ROI Calculator" }],
   },
   twitter: {
     card: "summary_large_image",
+    site: "@DevntomS18433",
     title: "Website & Software Automation ROI Calculator | Devntom Solutions",
     description: "Estimate payback months and 12-month ROI locally in your browser.",
     images: ["/og-tools.png"],
@@ -56,10 +64,11 @@ const jsonLd = [
     "@type": "WebPage",
     "@id": `${URL}#webpage`,
     url: URL,
-    name: "Website & Software Automation ROI Calculator",
+    name: "Website & AI Automation ROI Calculator | Devntom Solutions",
     description: "Interactive payback and 12-month ROI calculator for websites and custom business automation.",
     speakable: SPEAKABLE_SPEC,
     isPartOf: { "@id": "https://www.devntomsolutions.com/#website" },
+    inLanguage: "en",
   },
   {
     "@context": "https://schema.org",
@@ -68,6 +77,14 @@ const jsonLd = [
     url: URL,
     applicationCategory: "BusinessApplication",
     operatingSystem: "Any",
+    browserRequirements: "Requires JavaScript",
+    isAccessibleForFree: true,
+    inLanguage: "en",
+    featureList: [
+      "Models Website CRO uplift and AI workflow automation time savings",
+      "Calculates payback month and 12-month cumulative net cashflow",
+      "Supports USD, PKR, SAR, and GBP presets",
+    ],
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     publisher: { "@id": "https://www.devntomsolutions.com/#organization" },
   },
@@ -110,6 +127,13 @@ export default function Page() {
       </section>
 
       <section className="mx-auto max-w-4xl px-5 py-16">
+        <div data-aeo-summary="true" className="mb-10 rounded-2xl border border-blue-200 bg-slate-50 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">Quick overview</p>
+          <p className="mt-2 text-base leading-relaxed text-slate-700">
+            The Website &amp; AI Automation ROI Calculator estimates how many months a redesign, custom portal, or workflow automation takes to break even—factoring in gross profit margin (not just revenue), staff hours recovered, and regional presets for USD, PKR, SAR, and GBP.
+          </p>
+        </div>
+
         <h2 className="text-3xl font-black tracking-tight">What separates high-ROI software from sunk cost</h2>
         <div className="mt-6 grid gap-5 sm:grid-cols-3">
           {[
@@ -122,6 +146,13 @@ export default function Page() {
               <p className="mt-2 text-sm leading-relaxed text-slate-600">{d}</p>
             </div>
           ))}
+        </div>
+
+        <div className="mt-12 rounded-2xl border border-slate-200 bg-slate-50 p-6 sm:p-7">
+          <h2 className="text-xl font-black tracking-tight text-slate-900">The break-even formula used above</h2>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            We divide your project investment by monthly net benefit (new gross profit or hourly payroll saved minus any ongoing tool or care fee). A project costing 15,000 SAR that generates 5,000 SAR in extra monthly gross margin breaks even in 3.0 months and returns 45,000 SAR net over 12 months.
+          </p>
         </div>
       </section>
 
@@ -138,6 +169,17 @@ export default function Page() {
           </div>
         </div>
       </section>
+
+      <RelatedToolsAndGuides
+        tools={[
+          { href: "/tools/website-cost-calculator", title: "Website Cost Calculator", description: "Estimate build ranges in PKR, SAR, and GBP before testing payback periods." },
+          { href: "/tools/invoice-margin-calculator", title: "Margin & Invoice Calculator", description: "Confirm true gross margin % after discounts before entering ROI assumptions." },
+        ]}
+        guides={[
+          { href: "/blog/how-to-calculate-website-and-automation-roi", title: "How to tell if a website or AI workflow pays for itself", description: "Why gross profit margin and Phase 1 scoping determine real break-even speed." },
+          { href: "/blog/ai-automation-business-processes", title: "Five business processes you can automate with AI", description: "High-frequency repetitive workflows where teams recover hours fastest." },
+        ]}
+      />
 
       <ConversionFunnel
         eyebrow="ROI-focused engineering"
