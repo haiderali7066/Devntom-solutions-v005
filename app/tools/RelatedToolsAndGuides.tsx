@@ -41,7 +41,7 @@ export default function RelatedToolsAndGuides({
             href="/tools"
             className={`inline-flex items-center gap-1.5 text-sm font-semibold transition ${dark ? "text-sky-400 hover:text-white" : "text-[#0047AB] hover:text-[#0B1F3B]"}`}
           >
-            View all 10 tools <ArrowUpRight size={15} aria-hidden="true" />
+            View all 11 tools <ArrowUpRight size={15} aria-hidden="true" />
           </Link>
         </div>
 

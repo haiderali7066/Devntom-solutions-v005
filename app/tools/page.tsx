@@ -8,6 +8,7 @@ import {
   Braces,
   Calculator,
   Check,
+  Crop,
   Film,
   Percent,
   Plus,
@@ -32,7 +33,7 @@ const BASE = "https://www.devntomsolutions.com";
 const TITLE = "Free SEO, Video, VAT & ROI Tools";
 const FULL_TITLE = `${TITLE} | Devntom Solutions`;
 const DESC =
-  "Ten free browser tools by Devntom Solutions: HTML to MP4 Video Studio, Redirect Map Generator, SERP Preview, JSON-LD Schema, WhatsApp QR, VAT, Margin & ROI Calculators.";
+  "Eleven free browser tools by Devntom Solutions: Meta Ads 3-Size Cropper, HTML to MP4 Studio, Redirect Map, SERP Preview, Schema, WhatsApp QR, VAT, Margin & ROI Calculators.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BASE),
@@ -41,6 +42,7 @@ export const metadata: Metadata = {
   keywords: [
     "Devntom Solutions online tools",
     "free browser business tools",
+    "Meta Ads 3 size image cropper",
     "HTML to MP4 video converter online",
     "SEO SERP preview and JSON-LD generator",
     "WhatsApp link and QR code generator",
@@ -83,7 +85,7 @@ type Tool = {
   summary: string;
   points: string[];
   tags: string[];
-  visual: "redirect" | "serp" | "schema" | "cost" | "roi" | "whatsapp" | "video" | "vat" | "qr" | "margin";
+  visual: "redirect" | "serp" | "schema" | "cost" | "roi" | "whatsapp" | "video" | "meta-crop" | "vat" | "qr" | "margin";
 };
 
 const TOPICS = ["SEO and migration", "Planning", "Tax and invoicing"] as const;
@@ -130,6 +132,12 @@ const TOOLS: Tool[] = [
     summary: "Convert uploaded .html files, CSS/JS animations, Canvas scenes, and Web SFX audio into real H.264 MP4 videos up to 5 minutes long.",
     points: ["Defaults to Reels (9:16), plus 16:9, 1:1 & Custom Crop", "Audio On / Off capture + works in background tabs", "Zero website storage — streams & downloads straight to device"],
     tags: ["HTML to MP4", "Reels / 9:16", "Up to 5 min"],
+  },
+  {
+    slug: "meta-ads-image-cropper", name: "Meta Ads 3-Size Cropper", topic: "Planning", icon: Crop, visual: "meta-crop",
+    summary: "Crop and preview one creative across all 3 Meta Ads placements (1:1 Feed, 4:5 Portrait, 9:16 Reels) or custom dimensions with auto color-matched backgrounds.",
+    points: ["Live 1:1, 4:5, 9:16 & Custom Size framing + safe zones", "Auto-samples edge colors for seamless background fill", "Save single images or download all 3 in one .ZIP"],
+    tags: ["Meta Ads", "1:1 / 4:5 / 9:16", "Auto-Fill"],
   },
   {
     slug: "vat-calculator", name: "VAT Calculator", topic: "Tax and invoicing", icon: Percent, visual: "vat",
@@ -280,6 +288,29 @@ function Visual({ kind }: { kind: Tool["visual"] }): ReactNode {
             <span className="block h-full w-2/3 rounded-full bg-gradient-to-r from-[#0A5CFF] to-[#34D399]" />
           </span>
           <span className="font-mono text-[10px] text-white/70">03.3s / 05.0s</span>
+        </div>
+      </div>
+    );
+  if (kind === "meta-crop")
+    return (
+      <div className="rounded-[6px] border border-white/10 bg-white/[.05] p-3 sm:p-4">
+        <div className="mb-2 flex items-center justify-between font-mono text-[10px] text-[#CFE2FF] sm:mb-2.5">
+          <span>3 Meta Sizes + Custom</span>
+          <span className="font-semibold text-[#34D399]">Auto-Fill</span>
+        </div>
+        <div className="grid grid-cols-3 items-end gap-2">
+          {[
+            ["1:1", "h-10"],
+            ["4:5", "h-12"],
+            ["9:16", "h-14"],
+          ].map(([ratio, hCls]) => (
+            <div key={ratio} className="flex flex-col items-center gap-1">
+              <div className={`flex w-full ${hCls} items-center justify-center rounded-[4px] border border-[#38BDF8]/45 bg-gradient-to-b from-[#0F2942] to-[#0A192F] p-1`}>
+                <span className="h-4 w-full rounded-[2px] bg-[#38BDF8]/35" />
+              </div>
+              <span className="font-mono text-[9px] text-white/75">{ratio}</span>
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -447,7 +478,7 @@ export default function ToolsPage() {
               Every tool runs inside your browser with zero uploads
             </h2>
             <p className="mt-2.5 text-sm leading-relaxed text-[#3B4A63] sm:text-base">
-              We built these ten utilities for real agency and engineering work across Pakistan, Saudi Arabia, and the UK. Your URLs, invoices, ZATCA tax numbers, and HTML animation files stay on your device—no sign-ups, paywalls, or server storage.
+              We built these eleven utilities for real agency and engineering work across Pakistan, Saudi Arabia, and the UK. Your URLs, ad creatives, invoices, ZATCA tax numbers, and HTML animation files stay on your device—no sign-ups, paywalls, or server storage.
             </p>
           </div>
           <div className="rounded-[10px] border border-[#DCE8F7] bg-white p-5 sm:p-6 lg:col-span-5">

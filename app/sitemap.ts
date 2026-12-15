@@ -46,6 +46,7 @@ const pages: Entry[] = [
   { path: "/tools/roi-break-even-calculator", live: true, priority: 0.75, freq: "monthly" },
   { path: "/tools/whatsapp-link-qr-generator", live: true, priority: 0.75, freq: "monthly" },
   { path: "/tools/html-to-video-converter", live: true, priority: 0.8, freq: "monthly" },
+  { path: "/tools/meta-ads-image-cropper", live: true, priority: 0.8, freq: "monthly" },
   { path: "/tools/vat-calculator", live: true, priority: 0.75, freq: "monthly" },
   { path: "/tools/zatca-qr-code-generator", live: true, priority: 0.75, freq: "monthly" },
   { path: "/tools/invoice-margin-calculator", live: true, priority: 0.75, freq: "monthly" },
